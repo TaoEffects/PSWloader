@@ -1,4 +1,4 @@
-# PSWUpdateCheck.ps1 (v1.2: windows in the PSWloader look) - Silent boot-time update checker for PSWloader on Windows 11.
+# PSWUpdateCheck.ps1 (v1.3, PSWloader v1.3.2: a newer release opens the PSWloader Dashboard on its Updates page - download, progress, install and restart happen there, no window of its own and no administrator prompt; -Legacy = the old window and the updater with a prompt, for installations without the task "PSWloader Update"; v1.2: windows in the PSWloader look) - Silent boot-time update checker for PSWloader on Windows 11.
 # Reads C:\ProgramData\PSWloader\updater.json and C:\ProgramData\PSWloader\version.json.
 # Exits silently if disabled, offline, or already up to date.
 # If a newer GitHub release is available, prompts the user to download & run the Updater,
@@ -7,6 +7,7 @@ param(
     [switch]$Force,
     [string]$OverrideLatest = '',
     [string]$Preview = '',  # v1.2: render the update window into a picture (layout check)
+    [switch]$Legacy,        # v1.3: the old update window + PSWUpdater.exe with an administrator prompt
     [switch]$Beta           # v1.2: also offer pre-releases (beta channel); the PSWloader Dashboard turns it on per user (HKCU\Software\PSWloader BetaUpdates=1)
 )
 
@@ -162,6 +163,11 @@ $LogDir     = 'C:\PSWSetup\Update'
 $LogPath    = Join-Path $LogDir 'PSWUpdateCheck.log'
 
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+# v1.3 (PSWloader v1.3.2): C:\PSWSetup is read-only for users now (SYSTEM writes the update logs there) - this check runs as the
+# signed-in user, so its log goes to the user's own folder when C:\PSWSetup\Update cannot be written
+try { [IO.File]::AppendAllText($LogPath, '') } catch {
+    $LogDir = Join-Path $env:LOCALAPPDATA 'PSWloader'; $LogPath = Join-Path $LogDir 'PSWUpdateCheck.log'
+    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
 function Write-Log([string]$Msg) {
     $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
     Add-Content -Path $LogPath -Value "[$ts] $Msg" -Encoding UTF8
@@ -300,7 +306,16 @@ if (($null -ne $cmp -and $cmp -le 0) -or ($null -eq $cmp -and $latestVer -le $in
 }
 $isBeta = [bool]($release -and $release.prerelease)
 
-# 4. v1.2: update window in the PSWloader look (Update now / Not now / Turn off update checks)
+# 4. v1.3: the Dashboard's Updates page shows it (the update runs there without a prompt) - when the Dashboard and its update
+#    task are installed; otherwise the v1.2 window below
+$dash = "$env:ProgramFiles\PSWloader\PSWDashboard.ps1"
+if (-not $Legacy -and -not $Preview -and (Test-Path -LiteralPath $dash) -and (Get-ScheduledTask -TaskName 'PSWloader Update' -ErrorAction SilentlyContinue)) {
+    try { New-Item -Path 'HKCU:\Software\PSWloader' -Force | Out-Null; Set-ItemProperty -Path 'HKCU:\Software\PSWloader' -Name OpenPage -Value 'Updates' -Type String } catch { }
+    Start-Process "$env:SystemRoot\System32\conhost.exe" -ArgumentList "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dash`" -Page Updates" -WindowStyle Hidden
+    Write-Log "PSWloader $latestStr is available - opened the Dashboard on Updates"
+    exit 0
+}
+# v1.2: update window in the PSWloader look (Update now / Not now / Turn off update checks)
 $ans = Show-PswDialog -Bar 'PSWloader Update' -Head "PSWloader $latestStr$(if ($isBeta) { ' (beta)' }) is available" -One 'Update now' -Two 'Turn off update checks' -Three 'Not now' -Preview $Preview `
   -Text "Your version: $installedStr.$(if ($isBeta) { "`n`nThis is a beta version. Beta versions are experimental: drivers can stop working or your installation can be damaged. Use it at your own risk." })`n`nDownload and install the update now? The updater shows its progress and restarts Windows at the end."
 if ($Preview) { exit 0 }

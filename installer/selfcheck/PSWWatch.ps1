@@ -1,5 +1,5 @@
 <#
-PSWWatch.ps1 v1.3 (v1.3: USB disks run BOT - UASPStor loads pswbot.sys; v1.2: ps5nvmsi off the SCSIAdapter class filters; v1.1: boot guard against INACCESSIBLE_BOOT_DEVICE, see below) - background log for sporadic problems. Runs as SYSTEM from the task "PSWloader Watch"
+PSWWatch.ps1 v1.4 (v1.4: every minute a copy of the display state - ps5pwr hotplug log ring and the GPU driver's display trail - per start in ...\watch\display, the last 10 starts kept; v1.3: USB disks run BOT - UASPStor loads pswbot.sys; v1.2: ps5nvmsi off the SCSIAdapter class filters; v1.1: boot guard against INACCESSIBLE_BOOT_DEVICE, see below) - background log for sporadic problems. Runs as SYSTEM from the task "PSWloader Watch"
 (at startup and every minute) and appends to C:\PSWloader\logs\watch\watch.log:
   - every new warning, error and critical event of the System and Application logs (minus known noise),
     plus boot, shutdown and restart events (who asked for a restart, unexpected shutdowns, bug checks)
@@ -202,6 +202,21 @@ try {
   $cur = @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode<>0' | ForEach-Object { "Code $($_.ConfigManagerErrorCode) | $($_.Name) | $($_.PNPDeviceID)" } | Sort-Object)
   foreach ($d in $cur) { if ($devs -notcontains $d) { W "$(T $now) DEV   problem: $d" } }
   foreach ($d in $devs) { if ($cur -notcontains $d) { W "$(T $now) DEV   cleared: $d" } }
+
+  # v1.4 (PSWloader v1.3.2): the display state of this start - ps5pwr's hotplug log ring lives only in memory and the GPU
+  # driver's display trail only in its state key; a black screen usually ends with a power cycle, so the last minute is kept here
+  $dd = Join-Path $Dir 'display'; New-Item -ItemType Directory -Force -Path $dd | Out-Null
+  $df = Join-Path $dd ('display-{0}.txt' -f ($bootKey -replace '[^0-9]', ''))
+  $snap = @("==== $(T $now) display state (start $bootKey)")
+  $cli = 'C:\ProgramData\PSWloader\tools\ps5pwr\ps5pwr.ps1'
+  if (Test-Path $cli) { try { $snap += (& powershell -NoProfile -ExecutionPolicy Bypass -File $cli -Hotplug -Log (Join-Path $dd 'ps5pwr-last.txt') *>&1 | Out-String -Width 300) } catch { } }
+  try {
+    $sv2 = 'HKLM:\SYSTEM\CurrentControlSet\Services\bc250kmd\SharedState\StateV2'; $ga = (Get-ItemProperty $sv2 -ErrorAction Stop).Active
+    $trail = @((Get-ItemProperty "$sv2\Generations\$ga\Data\Ps5Modes" -ErrorAction Stop).DisplayTrail)
+    if ($trail.Count) { $snap += '---- GPU driver display trail (seconds since driver start)'; $snap += $trail }
+  } catch { }
+  Set-Content -Path $df -Value $snap -Encoding UTF8
+  Get-ChildItem $dd -Filter 'display-*.txt' | Sort-Object Name -Descending | Select-Object -Skip 10 | Remove-Item -Force
 
   $o = [ordered]@{ boot = $bootKey; seen = (T $now); rec = $rec; devs = $cur; fwlogs = $fwlogs }
   $tmp = "$StateFile.tmp"

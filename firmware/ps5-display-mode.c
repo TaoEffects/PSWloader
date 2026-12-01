@@ -385,6 +385,15 @@ static int stock_recipe(const struct ps5_timing *t) {
     return vic == 16 || vic == 63 || vic == 97 || stock_1440(t);
 }
 
+int ps5_hdmi_mode_stock(const struct ps5_timing *t) { return t && stock_recipe(t); }
+
+uint32_t ps5_display_stock_mask(void) {
+    uint32_t m = 1u << PS5_MODE_1080P60;
+    for (unsigned id = 0; id < PS5_MODE_COUNT; id++)
+        if (stock_recipe(&ps5_display_modes[id].t)) m |= 1u << id;
+    return m;
+}
+
 void ps5_drive_timing(const struct ps5_timing *t, struct ps5_timing *d) {
     *d = *t;
     if (!stock_recipe(t)) { d->hpos = 1; d->vpos = 0; }

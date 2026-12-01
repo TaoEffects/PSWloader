@@ -121,6 +121,43 @@ function Mount-Esp {
     }
     return $null
 }
+# v1.3.2 (user: "a warm restart does not swap the firmware, r6.2.3 to r6.2.7 needed a new PSWloader.elf"): Mount-Esp took the
+# first system partition Windows listed; with Windows on USB plus an internal ESP (or a second stick) that was not the ESP the
+# firmware reads (the config ESP with \PS5UEFI.CFG). The firmware goes on every ESP that belongs to PSWloader now (Windows boot
+# manager, \PS5UEFI.CFG or \PSWloader), firmware r6.2.9+ also reads the config and the boot ESP and starts the newer file.
+# Returns @( @{ Root = 'S:'; Temp = $true; Disk = 0; Part = 1 }, ... ); each Temp one is removed with Dismount-PswEsp.
+function Mount-PswEsps {
+    $out = @()
+    # the Windows ESP counts only on the disk that holds C: (the boot ESP) - other Windows disks are not PSWloader's
+    $sysDisk = try { (Get-Partition -DriveLetter $env:SystemDrive[0] -ErrorAction Stop).DiskNumber } catch { -1 }
+    $esps = @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { [string]$_.GptType -eq '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}' -or $_.IsSystem })
+    foreach ($p in $esps) {
+        $root = $null; $temp = $false
+        if ($p.DriveLetter -and $p.DriveLetter -ne [char]0 -and (Test-Path "$($p.DriveLetter):\")) { $root = "$($p.DriveLetter):" }
+        else {
+            foreach ($c in [char[]]'SRQPONMLKJIHGT') {
+                if (Test-Path "${c}:\") { continue }
+                try { Add-PartitionAccessPath -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -AccessPath "${c}:\" -ErrorAction Stop; Start-Sleep -Milliseconds 300 } catch { break }
+                if (Test-Path "${c}:\") { $root = "${c}:"; $temp = $true }
+                break
+            }
+        }
+        if (-not $root) { continue }
+        $mine = (Test-Path "$root\PS5UEFI.CFG") -or (Test-Path "$root\PSWloader") -or
+                (($p.DiskNumber -eq $sysDisk) -and (Test-Path "$root\EFI\Microsoft\Boot\bootmgfw.efi"))
+        $e = @{ Root = $root; Temp = $temp; Disk = $p.DiskNumber; Part = $p.PartitionNumber }
+        if ($mine) { $out += $e } else { Dismount-PswEsp $e }
+    }
+    if (-not $out.Count) {   # the old way as the fallback: mountvol /S (the boot ESP), when no partition could be given a letter
+        $m = Mount-Esp
+        if ($m) { $out += @{ Root = $m.Root; Temp = $false; Disk = -1; Part = -1; Legacy = $m } }
+    }
+    return $out   # not ", $out": the caller collects with @(), a comma made it one item ("S: T:")
+}
+function Dismount-PswEsp($Esp) {
+    if ($Esp -and $Esp.Legacy) { Dismount-Esp $Esp.Legacy; return }
+    if ($Esp -and $Esp.Temp) { try { Remove-PartitionAccessPath -DiskNumber $Esp.Disk -PartitionNumber $Esp.Part -AccessPath "$($Esp.Root)\" -ErrorAction Stop } catch { } }
+}
 function Dismount-Esp($Esp) {
     if ($Esp -and $Esp.Temp) { Start-Process -FilePath "$env:SystemRoot\System32\mountvol.exe" -ArgumentList "$($Esp.Root) /D" -NoNewWindow -Wait | Out-Null }
 }
@@ -438,12 +475,17 @@ try {
 }
 
 # 4b. Ensure BCD flags (testsigning, disabledynamictick, bootstatuspolicy)
+# v1.3.2: with Secure Boot on (v1.3: CKS-signed drivers) Windows refuses test signing - bcdedit returned 1 and the update
+#         ended "with 2 warnings", which read like a failed update; it is not needed there, so it is not set
+$SecureBootOn = $false; try { $SecureBootOn = [bool](Confirm-SecureBootUEFI -ErrorAction Stop) } catch { }
+if ($SecureBootOn) { LogInfo "Secure Boot is on: the drivers run CKS-signed, test signing is not needed" }
 foreach ($target in @('{current}', '{default}')) {
     foreach ($pair in @(
         @('testsigning', 'on'),
         @('disabledynamictick', 'yes'),
         @('bootstatuspolicy', 'IgnoreAllFailures')
     )) {
+        if ($SecureBootOn -and $pair[0] -eq 'testsigning') { continue }
         $bp = Start-Process -FilePath "$env:SystemRoot\System32\bcdedit.exe" `
             -ArgumentList "/set $target $($pair[0]) $($pair[1])" `
             -NoNewWindow -Wait -PassThru
@@ -692,10 +734,12 @@ try {
             -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Highest) `
             -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)) | Out-Null
         # pin now in this sign-in (the updater runs as the signed-in account, elevated) and reload the Start menu; the task
-        # finishes at the next sign-in (removes the policy again)
-        try { & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $spDst
+        # finishes at the next sign-in (removes the policy again). v1.3.2: not as SYSTEM (update from the Dashboard) - the export
+        # would be SYSTEM's Start layout and the policy would replace the users' pins; the logon task pins at the next sign-in
+        if ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq 'S-1-5-18') { LogInfo 'Start pins: at the next sign-in (logon task)' }
+        else { try { & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $spDst
               Get-Process -Name StartMenuExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-              LogInfo "Start pins: $((Get-Content "$env:ProgramData\PSWloader\startpins.log" -ErrorAction SilentlyContinue | Select-Object -Last 1))" } catch { }
+              LogInfo "Start pins: $((Get-Content "$env:ProgramData\PSWloader\startpins.log" -ErrorAction SilentlyContinue | Select-Object -Last 1))" } catch { } }
         LogOk 'Start menu: PSWloader Dashboard pinned (at the latest after the restart)'
     }
 } catch { LogWarn "Start menu pin: $_" }
@@ -744,29 +788,30 @@ if ([string](Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue).SMBIOSBIO
 $espSwitchOk = $runRev -ge 5026003
 if (-not $espSwitchOk) { LogInfo "Running firmware $(if ($runRev) { 'r{0}.{1}.{2}' -f [int]($runRev / 1000000), [int]($runRev / 1000 % 1000), [int]($runRev % 1000) } else { 'without revision' }) cannot switch to a firmware on the EFI partition safely - the new firmware comes with the new PSWloader.elf" }
 if (Test-Path $uplSrc) {
-    $esp = Mount-Esp
-    if ($true) {
-        try {
-            if ($esp) {
+    $esps = @(Mount-PswEsps)
+    try {
+        if (-not $esps.Count) { LogWarn "No PSWloader EFI partition reachable - the firmware update needs the new PSWloader.elf" }
+        foreach ($esp in $esps) {
+            $where = "disk $($esp.Disk) partition $($esp.Part)"
+            try {
                 $fwDir = "$($esp.Root)\PSWloader\firmware"
                 if (-not $espSwitchOk) {
                     if (Test-Path "$fwDir\pswloader-upl.bin") {
                         Remove-Item -Path "$fwDir\pswloader-upl.bin", "$fwDir\update.txt" -Force -ErrorAction SilentlyContinue
-                        LogOk "Removed the firmware file from the EFI partition (the running firmware cannot start it safely)" }
-                    throw [System.OperationCanceledException]::new('skip')
+                        LogOk "Removed the firmware file from the EFI partition ($where; the running firmware cannot start it safely)" }
+                    continue
                 }
                 New-Item -ItemType Directory -Path $fwDir -Force | Out-Null
                 Copy-Item -Path $uplSrc -Destination "$fwDir\pswloader-upl.bin.new" -Force   # copy first, then swap: never a half file
                 if ((Get-FileHash "$fwDir\pswloader-upl.bin.new").Hash -ne (Get-FileHash $uplSrc).Hash) { throw 'copy check failed' }
                 Move-Item -Path "$fwDir\pswloader-upl.bin.new" -Destination "$fwDir\pswloader-upl.bin" -Force
-                LogOk "Firmware for the next start placed on the EFI partition (\PSWloader\firmware\pswloader-upl.bin)"
-            } else { LogWarn "EFI partition not reachable - the firmware update needs the new PSWloader.elf" }
-        } catch [System.OperationCanceledException] {
-        } catch {
-            LogWarn "Could not place the firmware on the EFI partition: $_"
-        } finally {
-            Dismount-Esp $esp
+                LogOk "Firmware for the next start placed on the EFI partition ($where, \PSWloader\firmware\pswloader-upl.bin)"
+            } catch {
+                LogWarn "Could not place the firmware on the EFI partition ($where): $_"
+            }
         }
+    } finally {
+        foreach ($esp in $esps) { Dismount-PswEsp $esp }
     }
 }
 

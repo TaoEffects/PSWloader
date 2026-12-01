@@ -47,17 +47,14 @@
 #define PS5_HP_STORM_MSGS      64u      /* polled messages per window before polling pauses          */
 #define PS5_HP_STORM_PAUSE_MS  10000u
 #define PS5_HP_MAX_STAGES      16u
-/* v1.29 echo loop (selfcheck 2026-12-01, PS5 Slim on a Hisense TV): the sink pulsed HPD ~250 ms after EVERY replay, the
- * replay answered the pulse, 93 times in 5 minutes (picture flapping). The firmware runs the same stage list with the HDMI
- * events off and the same console shows a steady picture there. So: an unplug this soon after a good replay is an echo;
- * PS5_HP_ECHO_LOOP echoes in a row -> the next replays run with the events off (as the firmware) and they stay off for
- * PS5_HP_QUIET_MS (doubled per further echo, at most PS5_HP_QUIET_MAX_MS); an events-on answer (01 + same EDID within
- * PS5_HP_ARM_MS) after that is the initial report, no replay. Consoles without the loop never get there. */
+/* v1.30 echo (selfcheck 2026-12-01, PS5 Slim on a Hisense TV): the sink pulses HPD ~250 ms after every bridge start, the full
+ * replay (stage 6 HDCP off + 7 initVerde restart the TMDS output) answered the pulse - 93 replays in 5 minutes. An unplug this
+ * soon after our own replay or program is an echo: it is answered with the short list (PS5 Linux re-modeset
+ * setHdmiVideoConfigVerde = stages 0..3 + unmute/audio, no reset; FLAVA3 PLAN.md stage 4), and after PS5_HP_ECHO_HOLD echoes in
+ * a row nothing is replayed until a real replug. The HDMI events stay on (v1.29 switched them off for a replay; a pulse in
+ * that window left the picture black with nobody to restore it). */
 #define PS5_HP_ECHO_MS         1500u
-#define PS5_HP_ECHO_LOOP       2u
-#define PS5_HP_QUIET_MS        5000u
-#define PS5_HP_QUIET_MAX_MS    60000u
-#define PS5_HP_RESUME_RETRY_MS 1000u
+#define PS5_HP_ECHO_HOLD       3u
 
 /* HotplugMode registry value */
 enum ps5_hp_mode { PS5_HP_OFF = 0, PS5_HP_LOG = 1, PS5_HP_REPLAY_BOOT = 2, PS5_HP_REPLAY_SHORT = 3,
@@ -92,11 +89,11 @@ struct ps5_hp_counters {
     uint32_t notes, hdmi, unplug, edid, edid_same, edid_diff, edid_bad, short_note,
              other_event, other_service, stale, poll_err, queue_lost, storms, guard_ignored, baseline,
              scheduled, replays, replay_ok, replay_fail, replay_abort, retries, held, log_only,
-             echoes, quiet_replays;       /* v1.29, appended (the IOCTL exports the array) */
+             echoes, short_replays;       /* v1.29/v1.30, appended (the IOCTL exports the array) */
 };
 #define PS5_HP_COUNTER_NAMES "notes hdmi unplug edid edid_same edid_diff edid_bad short_note " \
     "other_event other_service stale poll_err queue_lost storms guard_ignored baseline " \
-    "scheduled replays replay_ok replay_fail replay_abort retries held log_only echoes quiet_replays"
+    "scheduled replays replay_ok replay_fail replay_abort retries held log_only echoes short_replays"
 
 struct ps5_hp_event { uint8_t svc, event, edid_ok, pad; uint16_t type, size; uint32_t bytes; };
 
@@ -139,12 +136,10 @@ struct ps5_hp {
     int generic;
     struct ps5_timing gen_t;
     struct ps5_flava3_mode_x gen_x;
-    /* v1.29 echo loop: end of the last good replay (0 = no echo window), echoes in a row, quiet time (0 = no loop seen,
-     * sticky for this arm), events switched off for a quiet replay, when to switch them on again, when they came back */
-    uint64_t echo_ref_ms, events_on_at_ms, resumed_ms;
-    unsigned echo_n, quiet_ms;
-    int events_off, resume_answer;
-    uint32_t sink_crc;                     /* fixed EDID of the last EDID event (crc32), for the events-on answer */
+    /* v1.30 echo: end of the last good replay/program (0 = no echo window), echoes in a row, next replay = short list */
+    uint64_t echo_ref_ms;
+    unsigned echo_n;
+    int short_next;
 };
 
 /* supplied by the caller (driver: DbgPrintEx + ring; host test: buffer) */
@@ -171,12 +166,8 @@ typedef int (*ps5_hp_gate)(void *ctx, unsigned index, unsigned stage, int after)
 int ps5_hp_replay(struct ps5_hp *hp, const struct ps5_icc_io *io, struct ps5_hdmi_commands *packet,
                   ps5_hp_gate gate, void *ctx);
 void ps5_hp_replay_done(struct ps5_hp *hp, int result, uint64_t now_ms);
-/* v1.29 echo loop. Caller order per due replay: if ps5_hp_quiet_wanted() -> ps5_hp_events(off) -> ps5_hp_quiet_off(result);
- * then ps5_hp_replay/ps5_hp_replay_done as before. Each tick: if ps5_hp_resume_due() -> ps5_hp_events(on) -> ps5_hp_resumed(). */
-int ps5_hp_quiet_wanted(const struct ps5_hp *hp);
-void ps5_hp_quiet_off(struct ps5_hp *hp, int result);
-int ps5_hp_resume_due(const struct ps5_hp *hp, uint64_t now_ms);
-void ps5_hp_resumed(struct ps5_hp *hp, int result, uint64_t now_ms);
+/* v1.30: a successful IOCTL program (GPU driver mode change) is a bridge start too: opens the echo window */
+void ps5_hp_program_done(struct ps5_hp *hp, int result, uint64_t now_ms);
 /* current mode: 0 ok. from the "Ps5HdmiMode" variable (ps5-hdmi-mode-var.h) */
 int ps5_hp_mode_from_var(struct ps5_hp *hp, const uint8_t *var, unsigned bytes);
 /* from the bridge itself (0x7227 profile, 0x7056 for 3440): unique whitelist match; caller owns ICC.

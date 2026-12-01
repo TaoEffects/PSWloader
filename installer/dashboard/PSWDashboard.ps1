@@ -1,11 +1,11 @@
-# PSWDashboard.ps1 v1.7 (PSWloader v1.3; v1.8.8: Power & Fan - compact switch "All 40 GPU units" (experimental) in the Performance preset, off by default, base PS5 only; it opens a confirmation page in the window (risks, restart needed: Restart now or Close) (GPU driver 0.7.216.1236 CuMode 40, applied at the next start, the driver turns it off by itself after a start that did not finish); v1.7: Troubleshoot finds the cause, repairs, verifies and shows a report (no longer experimental); "Support project" in the sidebar opens the Support page (Buy Me a Coffee button, QR code); the status square and the heart pulse gently; profile texts name the real CPU/GPU limits; loading screen with real progress; v1.8.7: Health shows the PS5 Pro GPU check; v1.8.6: the GPU driver switches to a display connected after the start by itself, the restart offer only when that has not happened after 60 s; v1.8.5: a display connected after the start (resolution set at boot) - the Dashboard offers a restart for its native resolution; v1.8.4: Mix is the sphere as an icon, apart from the presets; v1.8.3: preset Purple (a fixed mix), tidier two-row console light tile; v1.8.2: the sphere is a colour wheel and shows what the LED really mixes (blue + orange = purple/pink); v1.8.1: the sphere really mixes (shares were cut to 0 or 100 %); v1.8: console light "Mix" - a colour sphere mixes blue, white and amber freely (kept like the other colours, also by the firmware), default ice blue 50 %; v1.7.3: console light colour + brightness on Power & Fan; v1.7.2: Power & Fan crash fixed (dash pattern of the live crosshair: [DoubleCollection]@(...) is an invalid cast in PowerShell), errors in handlers are logged instead of ending the Dashboard, no redraw while it is dragged; data is read at once (the window hidden at sign-in stayed black and at "Reading ..."); Overview "Graphics card" with the clock and the video memory in use incl. shared; v1.6: runs on in the notification area when closed (one instance, Exit in the tray menu), live health checks every 30 s merged with the periodic check, Windows notifications for new problems/notes, tidier Health page, English number formats; v1.5: Network shows Wi-Fi/Ethernet by medium (not the localized adapter name), Storage shows the read/write speed of the last drive check; v1.4: dynamic live refresh for Display/Monitor/Resolution, Network Wi-Fi/Ethernet, Memory, Storage/USB drives and Health via DisplaySettingsChanged + NetworkChange events + 5 s background poll; v1.3: starts at every sign-in (-Autostart from PSWSetup's Run entry; switch "Start with Windows" under Tools, per user); software rendering (psw-ui v1.1); v1.2: the window appears first, the data is read in the background) - PSWloader Dashboard: one window for everything PSWloader puts on a PC.
+# PSWDashboard.ps1 v1.7 (PSWloader v1.3; v1.9 (PSWloader v1.3.2): updates in the window - "Check for updates", "Download update" with the download progress, "Start the update now?", the full-screen update screen and the result after the restart, no administrator prompt (SYSTEM task "PSWloader Update"); the update check and PSWUpdater.exe open this page; system events through a C# bridge (they crashed the Dashboard at random), tray errors logged; v1.8.8: Power & Fan - compact switch "All 40 GPU units" (experimental) in the Performance preset, off by default, base PS5 only; it opens a confirmation page in the window (risks, restart needed: Restart now or Close) (GPU driver 0.7.216.1236 CuMode 40, applied at the next start, the driver turns it off by itself after a start that did not finish); v1.7: Troubleshoot finds the cause, repairs, verifies and shows a report (no longer experimental); "Support project" in the sidebar opens the Support page (Buy Me a Coffee button, QR code); the status square and the heart pulse gently; profile texts name the real CPU/GPU limits; loading screen with real progress; v1.8.7: Health shows the PS5 Pro GPU check; v1.8.6: the GPU driver switches to a display connected after the start by itself, the restart offer only when that has not happened after 60 s; v1.8.5: a display connected after the start (resolution set at boot) - the Dashboard offers a restart for its native resolution; v1.8.4: Mix is the sphere as an icon, apart from the presets; v1.8.3: preset Purple (a fixed mix), tidier two-row console light tile; v1.8.2: the sphere is a colour wheel and shows what the LED really mixes (blue + orange = purple/pink); v1.8.1: the sphere really mixes (shares were cut to 0 or 100 %); v1.8: console light "Mix" - a colour sphere mixes blue, white and amber freely (kept like the other colours, also by the firmware), default ice blue 50 %; v1.7.3: console light colour + brightness on Power & Fan; v1.7.2: Power & Fan crash fixed (dash pattern of the live crosshair: [DoubleCollection]@(...) is an invalid cast in PowerShell), errors in handlers are logged instead of ending the Dashboard, no redraw while it is dragged; data is read at once (the window hidden at sign-in stayed black and at "Reading ..."); Overview "Graphics card" with the clock and the video memory in use incl. shared; v1.6: runs on in the notification area when closed (one instance, Exit in the tray menu), live health checks every 30 s merged with the periodic check, Windows notifications for new problems/notes, tidier Health page, English number formats; v1.5: Network shows Wi-Fi/Ethernet by medium (not the localized adapter name), Storage shows the read/write speed of the last drive check; v1.4: dynamic live refresh for Display/Monitor/Resolution, Network Wi-Fi/Ethernet, Memory, Storage/USB drives and Health via DisplaySettingsChanged + NetworkChange events + 5 s background poll; v1.3: starts at every sign-in (-Autostart from PSWSetup's Run entry; switch "Start with Windows" under Tools, per user); software rendering (psw-ui v1.1); v1.2: the window appears first, the data is read in the background) - PSWloader Dashboard: one window for everything PSWloader puts on a PC.
 #   Overview  console, PSWloader/firmware/Windows, live graphs (processor, graphics, memory, temperature + fan), hardware,
 #             storage - everything read on the PC (performance counters, CIM, PS5 thermal log, the last check)
 #   Health    the PSWloader check (PSWSelfCheck -ChecksOnly): problems and notes; checked at every start and every 6 hours,
 #             "Check now" on demand; Troubleshoot (PSWFix.ps1): finds the cause of each finding, repairs what fits it, verifies, and shows a report
 #   Tools     UEFI Boot Manager (restart straight into it), support zip (progress, folder, GitHub issue), What's new,
 #             report a problem, support the project (display and Bluetooth: Windows Settings)
-#   Updates   installed version, look for a new release, install it (the updater asks for administrator rights)
+#   Updates   installed version, look for a new release, download and install it in the window (task "PSWloader Update", no prompt)
 # Runs without administrator rights: the steps that need SYSTEM run as scheduled tasks that every user may start
 # ("PSWloader Check", "PSWloader Support Zip", "PSWloader Boot Manager", "PSWloader Fix", set up by PSWSetup component Dashboard).
 # Open source, part of PSWloader (https://github.com/mr-Native/PSWloader). -Preview <png> [-Page ...] renders a page with sample
@@ -14,7 +14,12 @@ param([string]$Preview = '', [ValidateSet('Overview', 'Power', 'Health', 'Tools'
 $ErrorActionPreference = 'SilentlyContinue'
 [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('en-GB')   # v1.6: 1.2 Gbps and 56.9 degrees - not a localized decimal comma
 if ($Autostart) {   # v1.3: at sign-in, unless it is turned off under Tools for this account; never on top of the welcome window
-  if ((Get-ItemProperty -Path 'HKCU:\Software\PSWloader' -Name DashboardAutostart -ErrorAction SilentlyContinue).DashboardAutostart -eq 0) { exit 0 }
+  $hk = Get-ItemProperty -Path 'HKCU:\Software\PSWloader' -ErrorAction SilentlyContinue
+  # v1.9: the result of an update (restart done) or a page request (update check, PSWUpdater.exe) opens it anyway
+  $updRes = try { [string](Get-Content "$env:ProgramData\PSWloader\update\result.json" -Raw -ErrorAction Stop | ConvertFrom-Json).at } catch { '' }
+  $pend = ($updRes -and $updRes -ne [string]$hk.UpdResultShown) -or [string]$hk.OpenPage
+  if ($hk.DashboardAutostart -eq 0 -and -not $pend) { exit 0 }
+  if ($pend) { $Page = 'Updates' }
   Start-Sleep -Seconds 20
   $until = (Get-Date).AddMinutes(15)
   while ((Get-Date) -lt $until -and @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'psw-welcome\.ps1' }).Count) { Start-Sleep -Seconds 5 }
@@ -447,12 +452,35 @@ $xaml = @"
             <StackPanel Grid.Column="1"><TextBlock x:Name="UpdLatestCap" Style="{StaticResource Cap}" Text="LATEST RELEASE"/><TextBlock x:Name="UpdLatest" FontFamily="Segoe UI Semibold" FontSize="20" Foreground="#F2F2F0" Margin="0,4,0,0" Text="-"/><TextBlock x:Name="UpdLatestDate" FontSize="12.5" Foreground="#9A9A95" Margin="0,2,0,0"/></StackPanel>
           </Grid>
           <TextBlock x:Name="UpdState" FontSize="13.5" Foreground="#DADAD5" Margin="0,18,0,16" TextWrapping="Wrap" Text="Look for a new PSWloader release on GitHub."/>
+          <!-- v1.9 (PSWloader v1.3.2): the update runs in this window - download progress, the question, the result after the restart -->
+          <StackPanel x:Name="UpdProg" Visibility="Collapsed" Margin="0,0,0,16">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="58"/></Grid.ColumnDefinitions>
+              <Border Height="10" CornerRadius="5" Background="#2E2E2E" VerticalAlignment="Center"><Grid x:Name="UpdTrack" ClipToBounds="True"><Border x:Name="UpdBar" HorizontalAlignment="Left" Width="0" CornerRadius="5" Background="$Blue"/></Grid></Border>
+              <TextBlock x:Name="UpdPct" Grid.Column="1" Text="0 %" FontFamily="Segoe UI Semibold" FontSize="14" Foreground="#F2F2F0" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
+            <TextBlock x:Name="UpdProgText" FontSize="12.5" Foreground="#9A9A95" Margin="0,8,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+          <Border x:Name="UpdAsk" Visibility="Collapsed" Background="#1D2B3D" BorderBrush="$Blue" BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,16">
+            <StackPanel>
+              <TextBlock x:Name="UpdAskHead" Text="Start the update now?" FontFamily="Segoe UI Semibold" FontSize="15.5" Foreground="#FFFFFF"/>
+              <TextBlock FontSize="12.5" Foreground="#C9D6E6" Margin="0,6,0,12" TextWrapping="Wrap" Text="The screen switches to the update view, keyboard and mouse pause, and the console restarts by itself when the update is installed. Save your work first."/>
+              <StackPanel Orientation="Horizontal">
+                <Button x:Name="UpdStart" Style="{StaticResource Primary}" Content="Start update now"/>
+                <Button x:Name="UpdLater" Style="{StaticResource Btn}" Content="Later" Margin="10,0,0,0"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <Border x:Name="UpdResult" Visibility="Collapsed" Background="#1E2A20" BorderBrush="#4E9A58" BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,16">
+            <StackPanel>
+              <TextBlock x:Name="UpdResultHead" FontFamily="Segoe UI Semibold" FontSize="15.5" Foreground="#FFFFFF"/>
+              <TextBlock x:Name="UpdResultText" FontSize="12.5" Foreground="#CFE3D2" Margin="0,6,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
           <StackPanel Orientation="Horizontal">
             <Button x:Name="UpdCheck" Style="{StaticResource Primary}" Content="Check for updates"/>
-            <Button x:Name="UpdInstall" Style="{StaticResource Btn}" Content="Download and install" Margin="10,0,0,0" IsEnabled="False"/>
+            <Button x:Name="UpdInstall" Style="{StaticResource Btn}" Content="Download update" Margin="10,0,0,0" IsEnabled="False"/>
             <Button x:Name="UpdNotes" Style="{StaticResource Btn}" Content="Release notes" Margin="10,0,0,0"/>
           </StackPanel>
-          <TextBlock FontSize="12" Foreground="#7A7A75" Margin="0,14,0,0" TextWrapping="Wrap" Text="Installing an update needs administrator rights (drivers are installed)."/>
+          <TextBlock FontSize="12" Foreground="#7A7A75" Margin="0,14,0,0" TextWrapping="Wrap" Text="Updates install without an administrator prompt. The package comes straight from the PSWloader releases on GitHub and is checked before it is installed."/>
         </StackPanel>
       </Border>
       <Border Style="{StaticResource Card}" Padding="22,14" Margin="0,12,0,0">
@@ -465,8 +493,8 @@ $xaml = @"
       <Border Style="{StaticResource Card}" Padding="22,14" Margin="0,12,0,0">
         <DockPanel>
           <CheckBox x:Name="UpdBeta" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="16,0,0,0"/>
-          <StackPanel><TextBlock Text="Beta versions" FontFamily="Segoe UI Semibold" FontSize="14" Foreground="#F2F2F0"/>
-            <TextBlock FontSize="12.5" Foreground="#9A9A95" TextWrapping="Wrap" Text="Also offer beta releases. Beta versions are experimental: drivers can stop working or your installation can be damaged. Use them at your own risk. An update is only offered when it is newer than the installed version."/></StackPanel>
+          <StackPanel><TextBlock Text="Pre-releases" FontFamily="Segoe UI Semibold" FontSize="14" Foreground="#F2F2F0"/>
+            <TextBlock FontSize="12.5" Foreground="#9A9A95" TextWrapping="Wrap" Text="Also offer pre-releases. They are experimental: drivers can stop working or your installation can be damaged. Use them at your own risk. The newest version is always offered - a newer stable release wins over an older pre-release."/></StackPanel>
         </DockPanel>
       </Border>
     </StackPanel>
@@ -543,7 +571,8 @@ $u = @{}; foreach ($n in 'LedMixIcon','LedMixRing','LedPurple','LedName','LedMix
                       'Facts','StatusBanner','StatusDot','StatusHead','StatusText','Tiles','Specs','Disks','DiskScroll','DiskLive',
                       'FanLiveReadout','FanHint','PwrEff','PwrOc','CuLine','CuRow','CuUnlock','CuNote','PageCu','CuHead','CuIntro','CuRisk','CuFoot','CuRestart','CuCancel','FanSilent','FanBalanced','FanPerf','FanCustom','FanCanvas','FanReset','FanApply','PwrStatus',
                       'FixNow','CheckNow','HealthSub','HealthList','ToolsHelp',
-                      'UpdInstalled','UpdFirmware','UpdLatest','UpdLatestDate','UpdLatestCap','UpdState','UpdCheck','UpdInstall','UpdNotes','UpdBeta','UpdAuto','ToolAutostart') { $u[$n] = $root.FindName($n) }
+                      'UpdInstalled','UpdFirmware','UpdLatest','UpdLatestDate','UpdLatestCap','UpdState','UpdCheck','UpdInstall','UpdNotes','UpdBeta','UpdAuto','ToolAutostart',
+                      'UpdProg','UpdTrack','UpdBar','UpdPct','UpdProgText','UpdAsk','UpdAskHead','UpdStart','UpdLater','UpdResult','UpdResultHead','UpdResultText') { $u[$n] = $root.FindName($n) }
 $bc = New-Object System.Windows.Media.BrushConverter
 function Br([string]$c) { $bc.ConvertFromString($c) }
 function T([string]$Text, [double]$Size = 13, [string]$Color = '#B4B4AE', [string]$Font = 'Segoe UI') {
@@ -922,6 +951,15 @@ function Get-HealthView($c) {   # -> category, title, text shown for this check
   $m = $script:HealthMap[$n]
   if ($m) { @($m[0], $m[1], $(if ([int]$c.state -eq 0) { $m[2] } else { [string]$c.detail })) } else { @('Other', $n, [string]$c.detail) }
 }
+# v1.9: an installed update waits for its restart(s) (the update worker's status, or the reboot cover marker until ps5-postboot has
+# applied everything): the new drivers are not loaded yet, so checks may fail - they show orange (not red), the status says a
+# restart is pending, and no Windows notification comes. Normally the full-screen update view covers this time anyway.
+$script:BootTime = try { (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch { Get-Date }
+function Test-UpdRestartPending {   # the worker's state counts only in the Windows session it was written in
+  try { $st = Get-Content "$env:ProgramData\PSWloader\update\status.json" -Raw -ErrorAction Stop | ConvertFrom-Json
+        if (@('installing', 'restarting') -contains [string]$st.phase -and [datetime]$st.at -gt $script:BootTime) { return $true } } catch { }
+  Test-Path -LiteralPath 'C:\PSWSetup\Update\reboot-pending.txt'
+}
 function Fill-Health($i) {
   # v1.6: the periodic check (SYSTEM task, every start + every 6 hours) and the
   # live checks of this window (every 30 s) are merged - a live result replaces the periodic one with the same name.
@@ -931,6 +969,8 @@ function Fill-Health($i) {
   $live = @($script:LiveChecks); $liveNames = @($live | ForEach-Object { $_.name })
   if ($ch) { foreach ($c in @($ch.checks)) { $periodic[[string]$c.name] = $true; if ($liveNames -notcontains $c.name) { $list.Add($c) } } }
   foreach ($c in $live) { $list.Add($c) }
+  $updPend = Test-UpdRestartPending
+  if ($updPend) { for ($k = 0; $k -lt $list.Count; $k++) { if ([int]$list[$k].state -ge 2) { $o = $list[$k].PSObject.Copy(); $o.state = 1; $list[$k] = $o } } }
   if (-not $list.Count) {
     $u.StatusDot.Fill = (Br '#7A7A75'); $u.StatusHead.Text = 'Not checked yet'; $u.StatusText.Text = ''
     $u.SideDot.Fill = (Br '#7A7A75'); $u.SideState.Text = 'Not checked yet'
@@ -940,8 +980,9 @@ function Fill-Health($i) {
   if ($np) { $col = '#E5534B'; $u.StatusHead.Text = "$np problem$(if ($np -gt 1) { 's' })" }
   elseif ($nn) { $col = '#E8A33D'; $u.StatusHead.Text = "$nn note$(if ($nn -gt 1) { 's' })" }
   else { $col = '#7BC67E'; $u.StatusHead.Text = 'No problems' }
+  if ($updPend) { $col = '#E8A33D'; $u.StatusHead.Text = 'Restart pending' }
   $u.StatusDot.Fill = (Br $col); $u.SideDot.Fill = (Br $col); $u.SideState.Text = $u.StatusHead.Text
-  $u.StatusText.Text = "checked $when"
+  $u.StatusText.Text = if ($updPend) { 'An update is installed - the restart finishes it.' } else { "checked $when" }
   $lt = if ($script:LiveTime) { $script:LiveTime.ToString('HH:mm:ss') } else { '-' }
   $u.HealthSub.Text = "Last check: $(if ($script:LiveTime) { $script:LiveTime.ToString('dd.MM.yyyy HH:mm:ss') } else { $when })"   # only this line
   # v1.6.2: during "Check now" every dot of the full check turns grey and gets its colour back as soon as that
@@ -995,7 +1036,7 @@ function Fill-Health($i) {
     $card.Child = $sp3; [void]$cards.Children.Add($card)
   }
   [void]$u.HealthList.Children.Add($cards)
-  if (-not $pend) { Send-HealthNotes $list }
+  if (-not $pend -and -not $updPend) { Send-HealthNotes $list }   # v1.9: no notifications while an update waits for its restart
 }
 
 # v1.6: live checks of this window - temperature comes from the PS5 thermal log already read for the graph
@@ -1215,27 +1256,46 @@ function Compare-PswVersion([string]$A, [string]$B) {   # -1 / 0 / 1, $null when
 $BetaKey = 'HKCU:\Software\PSWloader'
 $u.UpdBeta.IsChecked = ((Get-ItemProperty -Path $BetaKey -Name BetaUpdates -ErrorAction SilentlyContinue).BetaUpdates -eq 1)
 function Find-Update {
+  if ($script:UpdBusy) { return }   # v1.9: a download or install is running - its state stays on the page
   $beta = [bool]$u.UpdBeta.IsChecked
   $u.UpdState.Text = 'Looking for updates ...'; $u.UpdInstall.IsEnabled = $false; $u.UpdInstall.Style = $root.Resources['Btn']
-  $u.UpdLatestCap.Text = if ($beta) { 'NEWEST VERSION (BETA CHANNEL)' } else { 'LATEST RELEASE' }
+  $u.UpdLatestCap.Text = 'NEWEST VERSION'
+  # v1.9: PSWUpdater.exe started by hand hands its version over (HKCU UpdLocalVersion/UpdLocalExe): that release is offered
+  $loc = [string](Get-ItemProperty -Path $BetaKey -Name UpdLocalVersion -ErrorAction SilentlyContinue).UpdLocalVersion
+  if ($loc -notmatch '^v\d+(\.\d+){1,3}(-[A-Za-z0-9._]+)?$') { $loc = '' }
+  if ($loc) { try { Remove-ItemProperty -Path $BetaKey -Name UpdLocalVersion -ErrorAction Stop } catch { }
+              $script:UpdLocalExe = [string](Get-ItemProperty -Path $BetaKey -Name UpdLocalExe -ErrorAction SilentlyContinue).UpdLocalExe
+              $u.UpdLatestCap.Text = 'VERSION OF THE STARTED UPDATER' }
+  $script:UpdLegacy = $false
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $hdr = @{ 'User-Agent' = 'PSWloader-Dashboard' }
-    if ($beta) {
+    if ($loc) { $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$loc" -Headers $hdr -TimeoutSec 15 }
+    else {
+      # v1.9: one list for both - the stable releases always, the pre-releases with the switch on; the newest by version wins,
+      # so a newer stable release is offered over an older pre-release (and the other way round).
       # v1.3.1: Windows PowerShell 5.1 puts the JSON array of Invoke-RestMethod into the pipeline as ONE object - filtered
       # directly, $_ was the whole list and nothing passed ("No release found."). Through a variable the array is enumerated.
-      $resp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=30" -Headers $hdr -TimeoutSec 15
-      $all = @($resp | Where-Object { $_.tag_name -and -not $_.draft })
+      $resp = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=50" -Headers $hdr -TimeoutSec 15
+      $all = @($resp | Where-Object { $_.tag_name -and -not $_.draft -and ($beta -or -not $_.prerelease) })
       $rel = $null; foreach ($r in $all) { if (-not $rel -or (Compare-PswVersion ([string]$r.tag_name) ([string]$rel.tag_name)) -gt 0) { $rel = $r } }
-    } else { $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $hdr -TimeoutSec 15 }
+    }
     if (-not $rel) { $u.UpdLatest.Text = '-'; $u.UpdLatestDate.Text = ''; $u.UpdState.Text = 'No release found.'; return }
-    $u.UpdLatest.Text = "$($rel.tag_name)$(if ($rel.prerelease) { '  (beta)' })"; $u.UpdLatestDate.Text = try { 'published ' + ([datetime]$rel.published_at).ToString('dd.MM.yyyy') } catch { '' }
+    if ($script:UpdReady -and $script:UpdReadyTag -ne [string]$rel.tag_name) { $script:UpdReady = $false }   # another release than the prepared one
+    $script:UpdRel = $rel
+    $u.UpdLatest.Text = "$($rel.tag_name)$(if ($rel.prerelease) { '  (pre-release)' })"; $u.UpdLatestDate.Text = try { 'published ' + ([datetime]$rel.published_at).ToString('dd.MM.yyyy') } catch { '' }
     $cmp = Compare-PswVersion ([string]$rel.tag_name) ([string]$script:Info.Version)
     if ($null -ne $cmp -and $cmp -gt 0) {   # only a newer version can be installed
-      $u.UpdState.Text = "PSWloader $($rel.tag_name) is available$(if ($rel.prerelease) { ' - a beta version, experimental, at your own risk' })."; $u.UpdInstall.IsEnabled = $true; $u.UpdInstall.Style = $root.Resources['Primary'] }
+      $u.UpdState.Text = "PSWloader $($rel.tag_name) is available$(if ($rel.prerelease) { ' - a pre-release, experimental, at your own risk' })."; $u.UpdInstall.IsEnabled = $true; $u.UpdInstall.Style = $root.Resources['Primary']
+      $u.UpdInstall.Content = 'Download update' }
     elseif ($null -eq $cmp) { $u.UpdState.Text = "The installed version ($($script:Info.Version)) could not be compared with $($rel.tag_name)." }
-    else { $u.UpdState.Text = if ($beta) { 'Nothing newer than the installed version, also not in the beta channel.' } else { 'PSWloader is up to date.' } }
-  } catch { $u.UpdState.Text = 'GitHub could not be reached - check the network connection.' }
+    else { $u.UpdState.Text = 'PSWloader is up to date.' }
+  } catch {
+    $u.UpdState.Text = 'GitHub could not be reached - check the network connection.'
+    if ($loc -and $script:UpdLocalExe -and (Test-Path -LiteralPath $script:UpdLocalExe)) {   # offline: the started updater itself, with a prompt
+      $script:UpdLegacy = $true; $u.UpdInstall.Content = 'Install from the file'; $u.UpdInstall.IsEnabled = $true; $u.UpdInstall.Style = $root.Resources['Primary']
+      $u.UpdState.Text = "GitHub could not be reached. You can install PSWloader $loc from the updater you started - Windows asks for administrator rights then." }
+  }
 }
 $u.UpdCheck.Add_Click({ Find-Update })
 # automatic update check at sign-in: per user (HKCU AutoUpdateCheck); without it the machine-wide updater.json counts
@@ -1305,10 +1365,103 @@ $u.UpdBeta.Add_Click({
   try { if (-not (Test-Path $BetaKey)) { New-Item -Path $BetaKey -Force | Out-Null }
         Set-ItemProperty -Path $BetaKey -Name BetaUpdates -Value ([int][bool]$this.IsChecked) -Type DWord } catch { }
   Find-Update })
+# v1.9 (PSWloader v1.3.2): the update in this window, without an administrator prompt. "Download update" asks the SYSTEM task
+# "PSWloader Update" (PSWUpdateRun.ps1) to fetch the package of this release from GitHub and check it - only the release name
+# goes into the request, the task downloads from the PSWloader releases itself; the page follows its status.json (download
+# progress, check), then asks "Start the update now?". "Start update now" starts the install and the full-screen update screen
+# (PSWUpdateScreen.ps1: live steps, keyboard and mouse paused); the task restarts Windows by itself, after the restart this page
+# shows the result (result.json). Without the task (an installation before v1.3.2) the old way: the updater with a prompt.
+$UpdReqDir = "$Data\update-req"; $UpdStatusFile = "$Data\update\status.json"; $UpdResultFile = "$Data\update\result.json"
+$script:UpdBusy = $false; $script:UpdRel = $null
+function Read-JsonFile([string]$p) { try { if (Test-Path -LiteralPath $p) { return (Get-Content -LiteralPath $p -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json) } } catch { }; $null }
+function Set-UpdView([string]$View) {
+  $u.UpdProg.Visibility = if ($View -eq 'prog') { 'Visible' } else { 'Collapsed' }
+  $u.UpdAsk.Visibility = if ($View -eq 'ask') { 'Visible' } else { 'Collapsed' }
+  $u.UpdResult.Visibility = if ($View -eq 'result') { 'Visible' } else { 'Collapsed' }
+}
+function Set-UpdBar([int]$Pct, [string]$Text) {
+  $p = [Math]::Max(0, [Math]::Min(100, $Pct)); $w = $u.UpdTrack.ActualWidth; if ($w -le 0) { $w = 560 }
+  $u.UpdBar.Width = if ($Pct -lt 0) { 0 } else { $w * $p / 100 }; $u.UpdPct.Text = if ($Pct -lt 0) { '' } else { "$p %" }; $u.UpdProgText.Text = $Text
+}
+function Request-Update([hashtable]$Req) {
+  try { New-Item -ItemType Directory -Force $UpdReqDir | Out-Null
+        ($Req | ConvertTo-Json) | Set-Content -LiteralPath "$UpdReqDir\request.json" -Encoding UTF8 -ErrorAction Stop } catch { return $false }
+  $script:UpdReqAt = Get-Date
+  Start-UserTask 'PSWloader Update'
+}
+function Show-UpdResult {
+  $r = Read-JsonFile $UpdResultFile; if (-not $r -or -not $r.at) { return $false }
+  $k = 'HKCU:\Software\PSWloader'
+  $seen = [string](Get-ItemProperty -Path $k -Name UpdResultShown -ErrorAction SilentlyContinue).UpdResultShown
+  if ($seen -eq [string]$r.at) { return $false }
+  $ok = $r.status -eq 'OK' -or $r.status -eq 'WARN'
+  $u.UpdResultHead.Text = if ($ok) { "PSWloader $($r.version) is installed" } else { "The update to PSWloader $($r.version) did not finish" }
+  $txt = if ($ok) { "Updated from $($r.previous) to $($r.version). What changed: Release notes." } else { 'Nothing was restarted. The log is in C:\PSWSetup\Update.' }
+  $w = @($r.warnings | Where-Object { $_ }); if ($w.Count) { $txt += "`nNotes: " + ($w -join '; ') }
+  $u.UpdResultText.Text = $txt
+  $u.UpdResult.Background = (Br $(if ($ok) { '#1E2A20' } else { '#2E2020' })); $u.UpdResult.BorderBrush = (Br $(if ($ok) { '#4E9A58' } else { '#C0504D' }))
+  Set-UpdView 'result'
+  try { if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }; Set-ItemProperty -Path $k -Name UpdResultShown -Value ([string]$r.at) -Type String } catch { }
+  $true
+}
+$script:UpdTimer = New-Object System.Windows.Threading.DispatcherTimer; $script:UpdTimer.Interval = [TimeSpan]::FromMilliseconds(400)
+$script:UpdTimer.Add_Tick({
+  try {
+    # the task ignores a start while its previous run is still ending (IgnoreNew): a request nobody took is started again
+    if ($script:UpdReqAt -and (Test-Path -LiteralPath "$UpdReqDir\request.json") -and ((Get-Date) - $script:UpdReqAt).TotalSeconds -ge 5) {
+      $script:UpdReqAt = Get-Date; [void](Start-UserTask 'PSWloader Update') }
+    $st = Read-JsonFile $UpdStatusFile
+    if (-not $st) { return }
+    if ($script:UpdSince -and [datetime]$st.at -lt $script:UpdSince) { return }   # the status before our request
+    switch ([string]$st.phase) {
+      'downloading' { $script:UpdBusy = $true; Set-UpdView 'prog'; Set-UpdBar ([int]$st.percent) ([string]$st.text); $u.UpdState.Text = "Downloading PSWloader $($st.version) ..." }
+      'verifying'   { $script:UpdBusy = $true; Set-UpdView 'prog'; Set-UpdBar 100 ([string]$st.text); $u.UpdState.Text = 'Checking the package ...' }
+      'ready'       { $script:UpdBusy = $false; $script:UpdTimer.Stop(); Set-UpdView 'ask'; $u.UpdAskHead.Text = "PSWloader $($st.version) is downloaded. Start the update now?"
+                      $u.UpdState.Text = "PSWloader $($st.version) is ready to install."; $u.UpdInstall.Content = 'Start update'; $u.UpdInstall.IsEnabled = $true; $u.UpdInstall.Style = $root.Resources['Primary']; $script:UpdReady = $true; $script:UpdReadyTag = [string]$st.version }
+      'installing'  { $script:UpdBusy = $true; Set-UpdView 'prog'; Set-UpdBar ([int]$st.percent) ([string]$st.text); $u.UpdState.Text = "Installing PSWloader $($st.version) ..." }
+      'restarting'  { $script:UpdBusy = $true; Set-UpdView 'prog'; Set-UpdBar 100 'The console restarts now.'; $u.UpdState.Text = 'The update is installed - restarting ...' }
+      'failed'      { $script:UpdBusy = $false; $script:UpdTimer.Stop(); Set-UpdView ''; $u.UpdState.Text = [string]$st.text; $u.UpdInstall.Content = 'Try again'; $u.UpdInstall.IsEnabled = [bool]$script:UpdRel }
+    }
+  } catch { }
+})
+function Start-UpdDownload {
+  if (-not $script:UpdRel) { return }
+  $script:UpdSince = (Get-Date).AddSeconds(-2); $script:UpdReady = $false
+  if (-not (Request-Update @{ action = 'prepare'; tag = [string]$script:UpdRel.tag_name })) {
+    # an installation without the task "PSWloader Update" (before v1.3.2): the updater as before, it asks for administrator rights
+    $chk = "$Data\updater\PSWUpdateCheck.ps1"
+    if (Test-Path $chk) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$chk`" -Force -Legacy" }
+    else { Start-Process "https://github.com/$Repo/releases/latest" }
+    return }
+  $script:UpdBusy = $true; $u.UpdInstall.IsEnabled = $false; Set-UpdView 'prog'; Set-UpdBar 0 'Starting the download ...'
+  $script:UpdTimer.Start()
+}
+function Start-UpdInstall {
+  $script:UpdSince = (Get-Date).AddSeconds(-2)
+  if (-not (Request-Update @{ action = 'start' })) { $u.UpdState.Text = 'The update task did not start - run the PSWloader updater once.'; return }
+  $script:UpdBusy = $true; $script:UpdReady = $false; $u.UpdInstall.IsEnabled = $false; Set-UpdView 'prog'; Set-UpdBar 0 'Starting the install ...'
+  $scr = "$env:ProgramFiles\PSWloader\PSWUpdateScreen.ps1"
+  if (Test-Path $scr) { Start-Process "$env:SystemRoot\System32\conhost.exe" -ArgumentList "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scr`"" -WindowStyle Hidden }
+  $script:UpdTimer.Start()
+}
 $u.UpdInstall.Add_Click({
-  $chk = "$Data\updater\PSWUpdateCheck.ps1"
-  if (Test-Path $chk) { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$chk`" -Force" }
-  else { Start-Process "https://github.com/$Repo/releases/latest" } })
+  if ($script:UpdLegacy -and $script:UpdLocalExe -and (Test-Path -LiteralPath $script:UpdLocalExe)) { Start-Process -FilePath $script:UpdLocalExe -ArgumentList '/legacy' -WorkingDirectory (Split-Path $script:UpdLocalExe); return }
+  if ($script:UpdReady) { Set-UpdView 'ask' } else { Start-UpdDownload } })
+$u.UpdStart.Add_Click({ Set-UpdView ''; Start-UpdInstall })
+$u.UpdLater.Add_Click({ Set-UpdView ''; $u.UpdState.Text = 'The update is downloaded. Start it here whenever you like.' })
+function Take-OpenPage {   # v1.9: HKCU OpenPage = a page another program asked for (PSWUpdateCheck, PSWUpdater.exe)
+  $k = 'HKCU:\Software\PSWloader'; $v = [string](Get-ItemProperty -Path $k -Name OpenPage -ErrorAction SilentlyContinue).OpenPage
+  if ($v) { try { Remove-ItemProperty -Path $k -Name OpenPage -ErrorAction Stop } catch { } }
+  if (@('Overview', 'Power', 'Health', 'Tools', 'Updates', 'Support') -contains $v) { $v } else { '' }
+}
+function Restore-UpdState {   # at the start: a running/prepared update, or the result after the update restart
+  if (Show-UpdResult) { return 'result' }
+  $st = Read-JsonFile $UpdStatusFile
+  $inst = [string](Read-JsonFile "$Data\version.json").version
+  if ($st -and $st.phase -eq 'ready' -and (Test-Path "$Data\update\pkg") -and (Compare-PswVersion ([string]$st.version) $inst) -gt 0) { $script:UpdSince = $null; $script:UpdTimer.Start(); return 'ready' }
+  if ($st -and @('downloading', 'verifying', 'installing') -contains [string]$st.phase -and ((Get-Date) - [datetime]$st.at).TotalMinutes -lt 10) { $script:UpdSince = $null; $script:UpdTimer.Start(); return 'busy' }
+  ''
+}
 $u.UpdNotes.Add_Click({ Start-Process "https://github.com/$Repo/releases" })
 
 # ---------------------------------------------------------------- power & fan (v1.6: interactive gaming curve editor + live apply)
@@ -1796,9 +1949,11 @@ function Show-Info {   # everything that depends on the data read from the PC
   if (-not $script:TData) { $script:TData = [int]((Get-Date) - $script:T0).TotalMilliseconds }
   Fill-Overview $script:Info; Fill-Health $script:Info
   $u.UpdInstalled.Text = $script:Info.Version; $u.UpdFirmware.Text = $script:Info.Firmware
+  if ($script:UpdAutoFind) { $script:UpdAutoFind = $false; Find-Update }   # v1.9: opened on Updates (update check, PSWUpdater.exe)
 }
 $script:T0 = [Diagnostics.Process]::GetCurrentProcess().StartTime   # start times for -SelfTest
 Fill-Tools; Show-Page $Page
+$script:UpdAutoFind = $false
 if ($Preview) { $u.LoadOverlay.Visibility = 'Collapsed'; $script:Info = Get-Info; $script:Info.Cores = [int]((Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum); Show-Info }
 
 if ($Preview) {
@@ -1818,6 +1973,11 @@ $script:Mutex = New-Object Threading.Mutex($false, 'Local\PSWloaderDashboard')
 $script:ShowEvt = New-Object Threading.EventWaitHandle($false, 'AutoReset', 'Local\PSWloaderDashboardShow')
 $first = $false; try { $first = $script:Mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $first = $true }
 if (-not $first -and -not $SelfTest) { if (-not $Autostart) { [void]$script:ShowEvt.Set() }; exit 0 }
+# v1.9: the page request and the update state are read only by the instance that stays (a second start leaves both to it)
+if (-not $Preview -and -not $SelfTest) {
+  $op = Take-OpenPage; if ($op) { $Page = $op; Show-Page $op }
+  $us = Restore-UpdState; if ($us -eq 'result') { Show-Page 'Updates' } elseif ($Page -eq 'Updates' -and -not $us) { $script:UpdAutoFind = $true }
+}
 $w = New-Object System.Windows.Window
 # v1.7.2 (crash in Power & Fan - WER: PSInvalidCast on the UI thread): an error in an
 # event handler or timer no longer ends the Dashboard; it is written with the script stack to %LOCALAPPDATA%\PSWloader\dashboard-errors.log
@@ -1934,15 +2094,28 @@ $script:BgTimer.Add_Tick({
   if (-not $script:Bg.Count) { $script:BgTimer.Stop() }
 })
 # Instant OS notifications for display/resolution changes and network connect/disconnect/IP changes
-$script:OnDispChange = [EventHandler]{
-  try { $w.Dispatcher.BeginInvoke([Action]{ Update-WindowScale; Start-DynRefresh }) | Out-Null } catch { } }
-$script:OnNetAddr = [System.Net.NetworkInformation.NetworkAddressChangedEventHandler]{
-  try { $w.Dispatcher.BeginInvoke([Action]{ Start-DynRefresh }) | Out-Null } catch { } }
-$script:OnNetAvail = [System.Net.NetworkInformation.NetworkAvailabilityChangedEventHandler]{
-  try { $w.Dispatcher.BeginInvoke([Action]{ Start-DynRefresh }) | Out-Null } catch { } }
-try { [Microsoft.Win32.SystemEvents]::add_DisplaySettingsChanged($script:OnDispChange) } catch { }
-try { [System.Net.NetworkInformation.NetworkChange]::add_NetworkAddressChanged($script:OnNetAddr) } catch { }
-try { [System.Net.NetworkInformation.NetworkChange]::add_NetworkAvailabilityChanged($script:OnNetAvail) } catch { }
+# v1.9 (random crashes): SystemEvents.DisplaySettingsChanged and NetworkChange fire on threads without a PowerShell runspace -
+# a script block there ended the whole Dashboard (no try/catch helps, the block never starts), e.g. at a Wi-Fi change or a
+# display that reconnects. A small C# class only counts the events; a timer on the window's thread does the work.
+if (-not ('PswDashEvents.Watch' -as [type])) { try { Add-Type -TypeDefinition @'
+using System; using System.Threading;
+namespace PswDashEvents { public static class Watch {
+  public static int Display, Network; static bool started;
+  public static void Start() { if (started) return; started = true;
+    Microsoft.Win32.SystemEvents.DisplaySettingsChanged += delegate { Interlocked.Increment(ref Display); };
+    System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { Interlocked.Increment(ref Network); };
+    System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += delegate { Interlocked.Increment(ref Network); }; } } }
+'@ } catch { } }
+$script:EvtSeen = @(0, 0)
+try { [PswDashEvents.Watch]::Start() } catch { }
+$script:EvtTimer = New-Object System.Windows.Threading.DispatcherTimer; $script:EvtTimer.Interval = [TimeSpan]::FromMilliseconds(700)
+$script:EvtTimer.Add_Tick({
+  try {
+    $d = [PswDashEvents.Watch]::Display; $n = [PswDashEvents.Watch]::Network
+    if ($d -ne $script:EvtSeen[0]) { $script:EvtSeen[0] = $d; Update-WindowScale; Start-DynRefresh }
+    elseif ($n -ne $script:EvtSeen[1]) { $script:EvtSeen[1] = $n; Start-DynRefresh }
+  } catch { } })
+$script:EvtTimer.Start()
 $w.Add_ContentRendered({ $script:TWin = [int]((Get-Date) - $script:T0).TotalMilliseconds })
 # v1.7 (black window, "Reading ..." for ever): the data is read at once - before, it started on ContentRendered,
 # which never comes for the window hidden at sign-in (minimised, shown, hidden), so a later open showed an unpainted window.
@@ -1973,6 +2146,11 @@ $script:BgTimer.Start(); $script:LoadTimer.Start()
 # v1.6: closing the window keeps the Dashboard running in the notification area (live checks and
 # notifications go on); Exit in the tray menu ends it
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# v1.9: an error in a tray-menu handler (WinForms) is logged and the Dashboard goes on - before the WinForms error window or the end
+try { [System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException) } catch { }
+try { [System.Windows.Forms.Application]::add_ThreadException({ param($s, $e)
+  try { New-Item -ItemType Directory -Force (Split-Path $script:ErrLog) | Out-Null
+        Add-Content -LiteralPath $script:ErrLog -Value ('{0:yyyy-MM-dd HH:mm:ss} tray {1}' -f (Get-Date), $e.Exception.ToString()) -Encoding UTF8 } catch { } }) } catch { }
 $script:ReallyExit = $false
 function Show-Dash([string]$PageName = '') {
   $w.Show(); if ($w.WindowState -eq 'Minimized') { $w.WindowState = 'Normal' }; [void]$w.Activate(); $w.Topmost = $true; $w.Topmost = $false
@@ -1998,7 +2176,9 @@ if (-not $SelfTest) {
   $script:Tray.Visible = $true
 }
 $script:ShowTimer = New-Object System.Windows.Threading.DispatcherTimer; $script:ShowTimer.Interval = [TimeSpan]::FromMilliseconds(500)
-$script:ShowTimer.Add_Tick({ if ($script:ShowEvt.WaitOne(0)) { Show-Dash } }); $script:ShowTimer.Start()
+$script:ShowTimer.Add_Tick({ if ($script:ShowEvt.WaitOne(0)) {
+    $op = Take-OpenPage; Show-Dash $op   # v1.9: a second start or another program may name a page
+    if ($op -eq 'Updates' -and $script:Info -and -not (Restore-UpdState)) { Find-Update } } }); $script:ShowTimer.Start()
 $w.Add_Closing({ param($s, $e)
   if (-not $script:ReallyExit -and -not $SelfTest) {
     $e.Cancel = $true; $w.Hide()
@@ -2010,9 +2190,7 @@ $w.Add_Closed({
   $script:LiveTimer.Stop(); $script:DynTimer.Stop(); $script:BgTimer.Stop(); $script:ShowTimer.Stop()
   if ($script:Tray) { $script:Tray.Visible = $false; $script:Tray.Dispose() }
   $w.Dispatcher.InvokeShutdown()
-  try { [Microsoft.Win32.SystemEvents]::remove_DisplaySettingsChanged($script:OnDispChange) } catch { }
-  try { [System.Net.NetworkInformation.NetworkChange]::remove_NetworkAddressChanged($script:OnNetAddr) } catch { }
-  try { [System.Net.NetworkInformation.NetworkChange]::remove_NetworkAvailabilityChanged($script:OnNetAvail) } catch { } })
+  try { $script:EvtTimer.Stop(); $script:UpdTimer.Stop() } catch { } })
 Set-PswDarkTitle $w
 if ($SelfTest) {
   $script:TestTimer = New-Object System.Windows.Threading.DispatcherTimer; $script:TestTimer.Interval = [TimeSpan]::FromSeconds(8)

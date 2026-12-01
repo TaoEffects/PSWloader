@@ -279,7 +279,7 @@ if ($SetHotplug -ge 0) {
 if ($Hotplug) {
   $o = [Ps5Pwr]::Call([Ps5Pwr]::HOTPLUG, $null, 12768)
   $u = { param($i) [BitConverter]::ToUInt32($o, 4 * $i) }
-  $names = 'notes hdmi unplug edid edid_same edid_diff edid_bad short_note other_event other_service stale poll_err queue_lost storms guard_ignored baseline scheduled replays replay_ok replay_fail replay_abort retries held log_only echoes quiet_replays' -split ' '
+  $names = 'notes hdmi unplug edid edid_same edid_diff edid_bad short_note other_event other_service stale poll_err queue_lost storms guard_ignored baseline scheduled replays replay_ok replay_fail replay_abort retries held log_only echoes short_replays' -split ' '
   $c = [ordered]@{}; for ($i = 0; $i -lt $names.Count; $i++) { $c[$names[$i]] = [BitConverter]::ToUInt32($o, 64 + 4 * $i) }
   $edidLen = [Math]::Min((& $u 9), 256)
   [ordered]@{

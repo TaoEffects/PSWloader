@@ -869,8 +869,9 @@ $Comp.BootMenu = @{ Default = $true; Phase = 2   # v0.5.5: Start-menu entry "PSW
 # (writable for administrators only); their results go to C:\ProgramData\PSWloader\dashboard (users read only).
 $DashFiles = @(@('PSWDashboard.ps1', 'tools/dashboard/PSWDashboard.ps1'), @('PSWFix.ps1', 'tools/dashboard/PSWFix.ps1'),
                @('PSWPowerApply.ps1', 'tools/dashboard/PSWPowerApply.ps1'),
-               @('PSWSelfCheck.ps1', 'tools/selfcheck/PSWSelfCheck.ps1'), @('psw-welcome.ps1', 'scripts/psw-welcome.ps1'))
-$DashTasks = 'PSWloader Check', 'PSWloader Support Zip', 'PSWloader Boot Manager', 'PSWloader Fix', 'PSWloader Power'
+               @('PSWSelfCheck.ps1', 'tools/selfcheck/PSWSelfCheck.ps1'), @('psw-welcome.ps1', 'scripts/psw-welcome.ps1'),
+               @('PSWUpdateRun.ps1', 'tools/dashboard/PSWUpdateRun.ps1'), @('PSWUpdateScreen.ps1', 'tools/dashboard/PSWUpdateScreen.ps1'))   # PSWloader v1.3.2: updates in the Dashboard
+$DashTasks = 'PSWloader Check', 'PSWloader Support Zip', 'PSWloader Boot Manager', 'PSWloader Fix', 'PSWloader Power', 'PSWloader Update'
 $DashLinks = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\PSWloader Dashboard.lnk", "$env:PUBLIC\Desktop\PSWloader Dashboard.lnk"
 $DashRun = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'   # v0.6.4: Dashboard at every sign-in
 $DashOld = 'PSWloader Support', 'PSWloader UEFI Boot Manager', 'PSWloader Display' | ForEach-Object { "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\$_.lnk" }
@@ -904,8 +905,19 @@ $Comp.Dashboard = @{ Default = $true; Phase = 2
       foreach ($d in $dd, 'C:\PSWloader') {
         $ic = Invoke-Tool icacls.exe @("`"$d`"", '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-32-545:(OI)(CI)RX', '/Q')
         if ($ic[0] -eq 0) { $null = Invoke-Tool icacls.exe @("`"$d\*`"", '/reset', '/T', '/C', '/Q') } else { LogWarn "icacls $d exit $($ic[0])" } }
-      $prq = "$Data\power-req"; New-Item -ItemType Directory -Force $prq | Out-Null
-      $null = Invoke-Tool icacls.exe @("`"$prq`"", '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-11:(OI)(CI)M', '/Q') }
+      # request folders of the SYSTEM tasks (PSWPowerApply, PSWUpdateRun): users create and change files there, but may not delete
+      # or replace the folder itself - a folder swapped for a junction would let the SYSTEM task read or delete other files
+      # (PSWloader v1.3.2; power-req had (OI)(CI)M with delete before)
+      $urq = "$Data\update-req"; $upd = "$Data\update"; $prq = "$Data\power-req"
+      New-Item -ItemType Directory -Force $prq, $urq, $upd, 'C:\PSWSetup' | Out-Null
+      foreach ($rq in $prq, $urq) {
+        $null = Invoke-Tool icacls.exe @("`"$rq`"", '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-11:(RX,WD)', '/Q')
+        $null = Invoke-Tool icacls.exe @("`"$rq`"", '/grant', '*S-1-5-11:(OI)(IO)M', '/Q') }
+      # update (the prepared package, its status) and C:\PSWSetup (update logs, progress, reboot marker - written by SYSTEM since the
+      # Dashboard update): SYSTEM and administrators write, users read
+      foreach ($ro in $upd, 'C:\PSWSetup') {
+        $ic = Invoke-Tool icacls.exe @("`"$ro`"", '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-32-545:(OI)(CI)RX', '/Q')
+        if ($ic[0] -eq 0) { $null = Invoke-Tool icacls.exe @("`"$ro\*`"", '/reset', '/T', '/C', '/Q') } else { LogWarn "icacls $ro exit $($ic[0])" } } }
     # tasks: SYSTEM, started on demand by the Dashboard; the check also at every start, every 6 hours and when Windows logs that a
     # driver or service did not start, a service stopped unexpectedly or the display driver was reset
     $set = { param($min) New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes $min) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable }
@@ -923,10 +935,15 @@ $Comp.Dashboard = @{ Default = $true; Phase = 2
       # after 3 s; the exit code stays the task result, the Dashboard reports it instead of doing nothing
       @{ n = 'PSWloader Boot Manager'; a = (New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"& '$env:SystemRoot\System32\shutdown.exe' /r /fw /t 2; if (`$LASTEXITCODE) { Start-Sleep -Seconds 3; & '$env:SystemRoot\System32\shutdown.exe' /r /fw /t 2 }; exit `$LASTEXITCODE`""); t = $null; m = 5 },
       @{ n = 'PSWloader Fix'; a = (New-ScheduledTaskAction -Execute $ps -Argument "$psArgs `"$pf\PSWFix.ps1`""); t = $null; m = 30 },
-      @{ n = 'PSWloader Power'; a = (New-ScheduledTaskAction -Execute $ps -Argument "$psArgs `"$pf\PSWPowerApply.ps1`""); t = $null; m = 5 })
+      @{ n = 'PSWloader Power'; a = (New-ScheduledTaskAction -Execute $ps -Argument "$psArgs `"$pf\PSWPowerApply.ps1`""); t = $null; m = 5 },
+      # PSWloader v1.3.2: download + check + install of an update (PSWUpdateRun.ps1 reads update-req\request.json)
+      @{ n = 'PSWloader Update'; a = (New-ScheduledTaskAction -Execute $ps -Argument "$psArgs `"$pf\PSWUpdateRun.ps1`""); t = $null; m = 90 })
     $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
     foreach ($d in $defs) {
       if (-not $PSCmdlet.ShouldProcess($d.n, 'register task (SYSTEM, every user may start it)')) { continue }
+      # PSWloader v1.3.2: an update started from the Dashboard runs PSWSetup inside the task "PSWloader Update" - registering
+      # that task again while it runs could end it (and the install with it); the running definition stays
+      if ($d.n -eq 'PSWloader Update' -and (Get-ScheduledTask -TaskName $d.n -ErrorAction SilentlyContinue).State -eq 'Running') { Log "  task $($d.n) is running - kept as it is"; continue }
       $existed = [bool](Get-ScheduledTask -TaskName $d.n -ErrorAction SilentlyContinue)
       $reg = @{ TaskName = $d.n; Action = $d.a; Settings = (& $set $d.m); Principal = (New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest); Force = $true }
       if ($d.t) { $reg.Trigger = $d.t }

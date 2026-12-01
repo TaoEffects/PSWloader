@@ -659,20 +659,21 @@ static void test_verde_modes(void)
 {
     unsigned st[PS5_HP_MAX_STAGES], n; int res[PS5_HP_MAX_STAGES];
     struct ps5_hdmi_mode_var v; struct ps5_flava3_mode f;
-    /* 2560x1440 at 120 Hz: linkConfigVerde 0x400 = 03 like 1440p60 (Linux tests hdisplay/vdisplay) */
+    /* stock 2560x1440@60 (241.7 MHz): linkConfigVerde 0x400 = 03 (Linux tests hdisplay/vdisplay); the replay repeats it */
     mock_reset(); verde_setup(PS5_HP_PICK);
-    CHECK(ps5_hp_program_mode(&HP, &IO, &PKT, PS5_MODE_2560P120, 0, 0, st, res, &n) == 0 && n == 9);
-    CHECK(HP.source == PS5_HP_SRC_PROGRAM && HP.mode_id == PS5_MODE_2560P120);
+    CHECK(ps5_hp_program_mode(&HP, &IO, &PKT, PS5_MODE_UGREEN1440P60, 0, 0, st, res, &n) == 0 && n == 9);
+    CHECK(HP.source == PS5_HP_SRC_PROGRAM && HP.mode_id == PS5_MODE_UGREEN1440P60);
     CHECK(packet_has_write1(M.sub[2], M.sub_len[2], 0x400, 0x03));            /* stage 0 */
-    /* 3440x1440@100 (non-CEA): no 0x400 write, AVI VIC 0; the replay repeats the programmed packets */
-    mock_reset(); verde_setup(PS5_HP_PICK);
-    CHECK(ps5_hp_program_mode(&HP, &IO, &PKT, PS5_MODE_3440P100, 0, 0, st, res, &n) == 0 && n == 9);
-    CHECK(!packet_has_write1(M.sub[2], M.sub_len[2], 0x400, 0x03));
     unsigned pn = M.submits; static uint8_t prog[16][0x7e4]; unsigned plen[16];
     for (unsigned i = 0; i < pn && i < 16; i++) { memcpy(prog[i], M.sub[i], M.sub_len[i]); plen[i] = M.sub_len[i]; }
     M.submits = 0;
     CHECK(ps5_hp_replay(&HP, &IO, &PKT, 0, 0) == 0 && M.submits == pn);
     for (unsigned i = 0; i < pn && i < 16; i++) CHECK(M.sub_len[i] == plen[i] && memcmp(M.sub[i], prog[i], plen[i]) == 0);
+    /* v1.30: 2560x1440@120 and 3440x1440@100 are no stock timings - VERDE refuses them (PS5 Linux), nothing is sent */
+    mock_reset(); verde_setup(PS5_HP_PICK);
+    CHECK(ps5_hp_program_mode(&HP, &IO, &PKT, PS5_MODE_2560P120, 0, 0, st, res, &n) == PS5_HP_NO_MODE && M.submits == 0);
+    CHECK(ps5_hp_program_mode(&HP, &IO, &PKT, PS5_MODE_3440P100, 0, 0, st, res, &n) == PS5_HP_NO_MODE && M.submits == 0);
+    CHECK(HP.source != PS5_HP_SRC_PROGRAM);
     /* a manual-timing boot mode (720p144) from Ps5HdmiMode is replayed on VERDE */
     mock_reset(); verde_setup(PS5_HP_REPLAY_BOOT); HP.source = PS5_HP_SRC_NONE;
     ps5_flava3_mode_for(PS5_MODE_720P144, &f);
@@ -711,61 +712,62 @@ static void test_program_timing(void)
         CHECK(ps5_hp_replay(&HP, &IO, &PKT, 0, 0) == 0 && M.submits == pn);
         for (unsigned i = 0; i < pn && i < 24; i++) CHECK(M.sub_len[i] == plen[i] && memcmp(M.sub[i], prog[i], plen[i]) == 0);
     }
-    {   /* a CEA timing PS5 Linux does not drive (720p60, VIC 4) is refused on FLAVA3, taken on VERDE */
+    {   /* a CEA timing PS5 Linux does not drive (720p60, VIC 4) is refused on FLAVA3 and (v1.30: stock only) on VERDE */
         struct ps5_timing t = { 74250, 1280, 1390, 1430, 1650, 720, 725, 730, 750, 1, 1 };
         mock_reset(); hp_setup(PS5_HP_REPLAY_BOOT, 0);
         CHECK(ps5_hp_program_timing(&HP, &IO, &PKT, &t, 0, 0, st, res, &n) == PS5_HP_NO_MODE && M.submits == 0);
         mock_reset(); verde_setup(PS5_HP_PICK);
-        CHECK(ps5_hp_program_timing(&HP, &IO, &PKT, &t, 0, 0, st, res, &n) == 0 && n == 9);
+        CHECK(ps5_hp_program_timing(&HP, &IO, &PKT, &t, 0, 0, st, res, &n) == PS5_HP_NO_MODE && M.submits == 0);
+    }
+    {   /* v1.30 VERDE (PS5 Slim): the stock timings program, 4K30 / 1440p120 / an ultrawide are refused (PS5 Linux) */
+        struct ps5_timing k30 = { 297000, 3840, 4016, 4104, 4400, 2160, 2168, 2178, 2250, 1, 1 };   /* VIC 95 */
+        mock_reset(); verde_setup(PS5_HP_PICK);
+        CHECK(ps5_hp_program_timing(&HP, &IO, &PKT, &k30, 0, 0, st, res, &n) == PS5_HP_NO_MODE && M.submits == 0);
+        for (unsigned id = 0; id < PS5_MODE_COUNT; id++) {
+            if (!(PS5_HP_PICK_MASK & (1u << id))) continue;
+            int stock = ps5_hdmi_mode_stock(&ps5_display_modes[id].t);
+            mock_reset(); verde_setup(PS5_HP_PICK);
+            int r1 = ps5_hp_program_timing(&HP, &IO, &PKT, &ps5_display_modes[id].t, 0, 0, st, res, &n);
+            mock_reset(); verde_setup(PS5_HP_PICK);
+            int r2 = ps5_hp_program_mode(&HP, &IO, &PKT, id, 0, 0, st, res, &n2);
+            CHECK(stock ? (r1 == 0 && r2 == 0) : (r1 == PS5_HP_NO_MODE && r2 == PS5_HP_NO_MODE));
+        }
     }
 }
 
-/* v1.29: the sink of selfcheck 2026-12-01 (Slim + Hisense): 01 + the same EDID ~250 ms after every replay. Two echoes in a
- * row -> replay with the HDMI events off, events back after the quiet time, the events-on answer starts no replay. */
-static void drv_tick(uint64_t now)
-{
-    if (ps5_hp_resume_due(&HP, now)) ps5_hp_resumed(&HP, ps5_hp_events(&HP, &IO, &PKT, 1), now);
-    tick(now);
-}
-static int drv_run_due(uint64_t now)
-{
-    if (!ps5_hp_due(&HP, now)) return 0;
-    if (ps5_hp_quiet_wanted(&HP)) ps5_hp_quiet_off(&HP, ps5_hp_events(&HP, &IO, &PKT, 0));
-    int r = ps5_hp_replay(&HP, &IO, &PKT, 0, 0);
-    ps5_hp_replay_done(&HP, r, now);
-    ps5_hp_process(&HP, now);
-    return 1;
-}
-static void echo(uint64_t t, const uint8_t *raw) { queue_unplug(); queue_edid(raw, 256, 256); drv_tick(t); }
+/* v1.30: the sink of selfcheck 2026-12-01 (Slim + Hisense): 01 + the same EDID ~250 ms after every bridge start. Echoes are
+ * answered with the short list (no HDCP-off/initVerde), the 3rd echo in a row holds until a real replug; events stay on. */
+static void echo(uint64_t t, const uint8_t *raw) { queue_unplug(); queue_edid(raw, 256, 256); tick(t); }
 static void test_echo_loop(void)
 {
     uint8_t raw[256]; raw_edid(EDID_A, raw);
+    unsigned st[PS5_HP_MAX_STAGES];
     mock_reset(); verde_setup(PS5_HP_PICK);
-    echo(10000, raw);                                           /* a real replug */
-    CHECK(HP.pending && drv_run_due(10500) && HP.c.replay_ok == 1 && !HP.events_off);
-    echo(10750, raw);                                           /* echo 1: replayed as before */
-    CHECK(HP.echo_n == 1 && HP.quiet_ms == 0 && HP.pending && !ps5_hp_quiet_wanted(&HP));
-    CHECK(drv_run_due(11250) && !HP.events_off);
-    echo(11500, raw);                                           /* echo 2: loop */
-    CHECK(HP.echo_n == 2 && HP.quiet_ms == PS5_HP_QUIET_MS && HP.c.echoes == 2 && HP.pending && ps5_hp_quiet_wanted(&HP));
+    echo(10000, raw);                                           /* a real replug: the full boot list */
+    CHECK(HP.pending && ps5_hp_stage_list(&HP, st) == 9 && st[0] == 6 && st[1] == 7);
+    CHECK(run_due(10500) && HP.c.replay_ok == 1 && HP.c.short_replays == 0);
+    echo(10750, raw);                                           /* echo 1: short list = Linux setHdmiVideoConfigVerde */
+    CHECK(HP.echo_n == 1 && HP.pending && ps5_hp_stage_list(&HP, st) == 7 && st[0] == 0 && st[3] == 3 && st[4] == 11);
     unsigned before = M.submits;
-    CHECK(drv_run_due(12000) && HP.events_off && HP.c.quiet_replays == 1 && HP.last_result == 0);
-    CHECK(M.submits > before + 1);                              /* events-off packet + the stages */
-    for (uint64_t t = 12000; t < 12000 + PS5_HP_QUIET_MS; t += 250) { CHECK(!ps5_hp_resume_due(&HP, t)); drv_tick(t); }
-    drv_tick(12000 + PS5_HP_QUIET_MS);                          /* events on again */
-    CHECK(!HP.events_off && HP.resumed_ms == 12000 + PS5_HP_QUIET_MS);
-    echo(17100, raw);                                           /* the EMC's events-on answer: no replay */
-    CHECK(!HP.pending && HP.quiet_ms == 2 * PS5_HP_QUIET_MS && HP.c.replays == 3);
-    for (uint64_t t = 17100; t < 50000; t += 250) { drv_tick(t); CHECK(!drv_run_due(t)); }
-    echo(60000, raw);                                           /* a real replug later: quiet replay (sticky) */
-    CHECK(HP.pending && HP.echo_n == 0 && drv_run_due(60500) && HP.events_off && HP.c.quiet_replays == 2);
-    drv_tick(60500 + 2 * PS5_HP_QUIET_MS);
-    CHECK(!HP.events_off && HP.c.replays == 4);
+    CHECK(run_due(11250) && HP.c.short_replays == 1 && M.submits == before + 7 && !HP.short_next);
+    echo(11500, raw);                                           /* echo 2: short again */
+    CHECK(HP.echo_n == 2 && HP.pending && run_due(12000) && HP.c.short_replays == 2);
+    echo(12250, raw);                                           /* echo 3: held, nothing scheduled */
+    CHECK(HP.echo_n == 3 && HP.held && !HP.pending && HP.c.echoes == 3);
+    for (uint64_t t = 12250; t < 40000; t += 250) { tick(t); CHECK(!run_due(t)); }
+    CHECK(HP.c.replays == 3);
+    echo(60000, raw);                                           /* a real replug later: full list again */
+    CHECK(!HP.held && HP.echo_n == 0 && HP.pending && ps5_hp_stage_list(&HP, st) == 9 && run_due(60500) && HP.c.replays == 4);
+    /* a GPU driver mode change (program) opens the echo window too */
+    mock_reset(); verde_setup(PS5_HP_PICK);
+    unsigned n; int res[PS5_HP_MAX_STAGES];
+    CHECK(ps5_hp_program_mode(&HP, &IO, &PKT, PS5_MODE_1080P60, 0, 0, st, res, &n) == 0);
+    ps5_hp_program_done(&HP, 0, 20000);
+    echo(20250, raw); CHECK(HP.echo_n == 1 && HP.short_next && HP.pending);
     /* a sink that answers late (> PS5_HP_ECHO_MS) is no echo */
     mock_reset(); verde_setup(PS5_HP_PICK);
-    echo(10000, raw); CHECK(drv_run_due(10500));
-    echo(10500 + PS5_HP_ECHO_MS + 1, raw); CHECK(HP.echo_n == 0 && HP.c.echoes == 0 && HP.pending);
-    CHECK(drv_run_due(12600)); echo(14600, raw); CHECK(HP.echo_n == 0 && HP.quiet_ms == 0);
+    echo(10000, raw); CHECK(run_due(10500));
+    echo(10500 + PS5_HP_ECHO_MS + 1, raw); CHECK(HP.echo_n == 0 && HP.c.echoes == 0 && HP.pending && !HP.short_next);
 }
 /* v1.29: the sink of the last pick sending its EDID again is not picked again (each pick = a KMD replug + mode change) */
 static void test_pick_not_repeated(void)
@@ -782,6 +784,11 @@ static void test_pick_not_repeated(void)
     CHECK(HP.pick_new && HP.pick.seq == 2); HP.pick_new = 0;
     for (unsigned i = 0; i < 5; i++) { queue_unplug(); queue_edid(raw, 256, 256); tick(60000 + i * 20000); }
     CHECK(!HP.pick_new && HP.pick.seq == 2);
+    /* v1.30: behind VERDE the Dell ultrawide gets a stock mode (FLAVA3 picks 3440x1440@100) */
+    mock_reset(); verde_setup(PS5_HP_PICK);
+    raw_edid(EDID_A, raw); queue_edid(raw, 256, 256); tick(1200);
+    raw_edid(dell, raw); queue_edid(raw, 256, 256); tick(1500);
+    CHECK(HP.pick_new && HP.pick.mode_id != PS5_MODE_3440P100 && ps5_hdmi_mode_stock(&ps5_display_modes[HP.pick.mode_id].t));
 }
 
 int main(int argc, char **argv)
@@ -806,9 +813,9 @@ int main(int argc, char **argv)
         { "v1.13 pick on another sink (HotplugMode 4)", test_pick_on_other_sink },
         { "v1.13 program bridge for a mode id", test_program_mode },
         { "v1.18 VERDE replay (TV off/on, replug)", test_verde_replay },
-        { "v1.18 VERDE modes (2560x1440, 3440, manual timing)", test_verde_modes },
+        { "v1.18/v1.30 VERDE modes (stock 1440p, ultrawide refused, manual boot mode)", test_verde_modes },
         { "v1.28 program bridge for a timing (generic modes)", test_program_timing },
-        { "v1.29 echo loop: quiet replay as the firmware", test_echo_loop },
+        { "v1.30 echo: short list, hold after 3, program opens the window", test_echo_loop },
         { "v1.29 same sink is not picked again", test_pick_not_repeated },
     };
     for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {

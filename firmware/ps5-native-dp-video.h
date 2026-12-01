@@ -123,6 +123,7 @@ STATIC VOID Ps5FrameRateLog(CONST CHAR8 *When) {
  DEBUG((DEBUG_ERROR,"PS5 display: measured refresh %Lu.%03Lu Hz (%u frames in %Lu ms, %a) for %a\n",MilliHz/1000,MilliHz%1000,Df,
    Dt/1596300ULL,When,ps5_display_modes[mPs5ModeId].name));
 }
+#include "ps5-hdmi-mode-var.h"   /* r6.2.8: vendor GUID of Ps5HdmiBridge (the same as Ps5HdmiEdid) */
 STATIC VOID Ps5NativeDisplaySelect(VOID) {
  PS5_HDMI_VIDEO_PROTOCOL *Video=NULL;
  if(EFI_ERROR(gBS->LocateProtocol(&mPs5HdmiVideoGuid,NULL,(VOID **)&Video)) || !Video)Video=NULL;
@@ -139,6 +140,16 @@ STATIC VOID Ps5NativeDisplaySelect(VOID) {
  }
  EFI_STATUS S=(PS5_DISPLAY_POLICY && Video && Video->GetEdid)?Video->GetEdid(Edid,&Bytes,&Flags,&Updates):EFI_UNSUPPORTED;
  int Parsed=EFI_ERROR(S)?-2:ps5_edid_parse(Edid,(unsigned)Bytes,&Info);
+ { /* r6.2.8 (PS5 Slim): behind VERDE PS5 Linux drives only the stock timings (isHdmiModeStock, no extended modes) - an
+    * ultrawide or a manual-timing replay there gave a flickering or black picture. The bridge type is the one HdmiProbeDxe
+    * published with the EDID (Ps5HdmiBridge, read after GetEdid). */
+  STATIC EFI_GUID BGuid=PS5_HDMI_MODE_VENDOR_GUID_INIT; UINT8 Bridge=0; UINTN BLen=1; UINT32 BAttr=0;
+  EFI_STATUS Bs=(gRT!=NULL && gRT->GetVariable!=NULL)?gRT->GetVariable(L"Ps5HdmiBridge",&BGuid,&BAttr,&BLen,&Bridge):EFI_UNSUPPORTED;
+  if(!EFI_ERROR(Bs) && BLen==1 && Bridge==PS5_BRIDGE_VERDE) {
+   UINT32 Before=Mask; Mask&=ps5_display_stock_mask();
+   DEBUG((DEBUG_ERROR,"PS5 display: VERDE bridge - stock modes only, replay-mask %x -> %x\n",Before,Mask));
+  }
+ }
  if(Parsed==0)mPs5ModeId=PS5_DISPLAY_POLICY==3?ps5_display_select_largest(&Info,0,Mask):
                          (PS5_DISPLAY_POLICY==2 && mPs5RefreshMax)?ps5_display_select_refresh_max(&Info,Mask):   /* r5.21: native first */
                          ps5_display_select(&Info,PS5_DISPLAY_POLICY==1?60:0,Mask);

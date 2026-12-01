@@ -59,6 +59,11 @@ chk "setup manifest: hashes + ps5tpm + ps5nvmsi"     "manifest_ok '$U/setup/payl
 chk "drivers = stick drivers"                        "diff -rq '$U/payload/drivers' '$P/drivers'"
 chk "ThermalManager in the updater = repo"               "cmp -s '$U/payload/tools/thermal/ps5-thermal-manager.ps1' '$R/thermal/ps5-thermal-manager.ps1'"
 chk "Dashboard/Selfcheck = Stick"                    "diff -rq '$U/payload/tools/dashboard' '$P/tools/dashboard' && diff -rq '$U/payload/tools/selfcheck' '$P/tools/selfcheck'"
+echo "== updates in the Dashboard (v1.3.2)"
+chk "update worker + screen in the payload = repo, in the manifest" "cmp -s '$P/tools/dashboard/PSWUpdateRun.ps1' '$R/installer/updater/PSWUpdateRun.ps1' && cmp -s '$P/tools/dashboard/PSWUpdateScreen.ps1' '$R/installer/updater/PSWUpdateScreen.ps1' && grep -q 'tools/dashboard/PSWUpdateRun.ps1' '$P/manifest.json' && grep -q 'tools/dashboard/PSWUpdateScreen.ps1' '$P/manifest.json'"
+chk "PSWSetup registers the task PSWloader Update (kept while running)" "grep -q \"n = 'PSWloader Update'\" '$E/PSWSetup.ps1' && grep -q 'is running - kept as it is' '$E/PSWSetup.ps1'"
+chk "updater exe runs without a prompt (asInvoker) and hands over to the Dashboard" "grep -aq 'asInvoker' '$U/PSWUpdater-$VER.exe' && grep -aq 'U.p.d.L.o.c.a.l.V.e.r.s.i.o.n' '$U/PSWUpdater-$VER.exe'"
+chk "Dashboard: update flow + event bridge, update check opens the Dashboard" "grep -q 'PswDashEvents.Watch' '$P/tools/dashboard/PSWDashboard.ps1' && grep -q 'Start-UpdInstall' '$P/tools/dashboard/PSWDashboard.ps1' && grep -q 'opened the Dashboard on Updates' '$U/engine/PSWUpdateCheck.ps1'"
 echo "== all 40 GPU compute units (v1.3.2)"
 chk "GPU driver runs the CU mode on the PS5 (36 in the caps, 40 opt-in) and confirms it" "strings -a '$KS' | grep -q 'caps from the registers' && strings -a '$KS' | grep -q 'ps5-uptime'"
 for d in "$P" "$U/payload"; do
