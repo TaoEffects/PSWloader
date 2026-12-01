@@ -769,6 +769,36 @@ static void test_echo_loop(void)
     echo(10000, raw); CHECK(run_due(10500));
     echo(10500 + PS5_HP_ECHO_MS + 1, raw); CHECK(HP.echo_n == 0 && HP.c.echoes == 0 && HP.pending && !HP.short_next);
 }
+/* v1.31: the verdict on a GPU-driver program (tester, Slim + Hisense: 4K60 programmed, the TV dropped HPD 250 ms after every bridge
+ * start, three echoes, hold, black) - prog_seq counts successful programs, prog_echoes the sink's answers since the last one */
+static void test_program_verdict(void)
+{
+    uint8_t raw[256]; raw_edid(EDID_A, raw);
+    unsigned st[PS5_HP_MAX_STAGES], n; int res[PS5_HP_MAX_STAGES];
+    mock_reset(); verde_setup(PS5_HP_PICK);
+    CHECK(HP.prog_seq == 0 && HP.prog_echoes == 0);
+    CHECK(ps5_hp_program_timing(&HP, &IO, &PKT, &ps5_display_modes[PS5_MODE_2160P60].t, 0, 0, st, res, &n) == 0);
+    ps5_hp_program_done(&HP, 0, 12390);
+    CHECK(HP.prog_seq == 1 && HP.prog_echoes == 0);
+    echo(12640, raw); CHECK(HP.prog_echoes == 1 && run_due(13140));    /* echo 1, short replay (the mock bridge answers at once) */
+    echo(13390, raw); CHECK(HP.prog_echoes == 2 && run_due(13890));    /* echo 2: the replay opened the window again */
+    echo(14140, raw); CHECK(HP.prog_echoes == 3 && HP.held);            /* echo 3: hold - the KMD reverts */
+    /* the way back: a new program resets the count; a sink that takes it sends no echo */
+    CHECK(ps5_hp_program_mode(&HP, &IO, &PKT, PS5_MODE_1080P60, 0, 0, st, res, &n) == 0);
+    ps5_hp_program_done(&HP, 0, 25000);
+    CHECK(HP.prog_seq == 2 && HP.prog_echoes == 0);
+    for (uint64_t t = 25000; t < 40000; t += 250) tick(t);
+    CHECK(HP.prog_echoes == 0);
+    /* one HDMI handshake blip after a mode change is no rejection (many TVs do it once) */
+    mock_reset(); verde_setup(PS5_HP_PICK);
+    CHECK(ps5_hp_program_timing(&HP, &IO, &PKT, &ps5_display_modes[PS5_MODE_2160P60].t, 0, 0, st, res, &n) == 0);
+    ps5_hp_program_done(&HP, 0, 20000);
+    echo(20250, raw); CHECK(HP.prog_echoes == 1 && run_due(20750));
+    for (uint64_t t = 20750; t < 40000; t += 250) tick(t);
+    CHECK(HP.prog_echoes == 1 && !HP.held);
+    /* a failed program counts nothing */
+    ps5_hp_program_done(&HP, -3, 41000); CHECK(HP.prog_seq == 1 && HP.prog_echoes == 1);
+}
 /* v1.29: the sink of the last pick sending its EDID again is not picked again (each pick = a KMD replug + mode change) */
 static void test_pick_not_repeated(void)
 {
@@ -817,6 +847,7 @@ int main(int argc, char **argv)
         { "v1.28 program bridge for a timing (generic modes)", test_program_timing },
         { "v1.30 echo: short list, hold after 3, program opens the window", test_echo_loop },
         { "v1.29 same sink is not picked again", test_pick_not_repeated },
+        { "v1.31 verdict: echoes since the last program (4K60 the sink drops)", test_program_verdict },
     };
     for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
         int before = failures;

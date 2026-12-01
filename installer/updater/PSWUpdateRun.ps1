@@ -120,21 +120,40 @@ try {
     New-Item -ItemType Directory -Force -Path $DlDir | Out-Null
     $zip = Join-Path $DlDir 'package.zip'
     # download with progress (HttpWebRequest, 1 MB blocks; the status file at most 4 times a second)
-    $total = [int64]$asset.size; $done = [int64]0; $last = [DateTime]::MinValue
+    # v1.3.2-beta_r3: the GitHub CDN closes long transfers now and then ("connection closed by the remote host") - the download
+    # resumes from the bytes it has (HTTP Range, a fresh redirect each time), up to 8 tries; a server that ignores the range
+    # starts over. The SHA-256 check against GitHub's digest below still decides.
+    $total = [int64]$asset.size; $done = [int64]0; $last = [DateTime]::MinValue; $tries = 0
+    $out = [IO.File]::Create($zip); $buf = New-Object byte[] 1048576
     try {
-      $wr = [Net.HttpWebRequest]::Create($url); $wr.UserAgent = 'PSWloader-Updater'; $wr.Timeout = 30000; $wr.ReadWriteTimeout = 60000
-      $resp = $wr.GetResponse(); if ($resp.ContentLength -gt 0) { $total = $resp.ContentLength }
-      $in = $resp.GetResponseStream(); $out = [IO.File]::Create($zip); $buf = New-Object byte[] 1048576
-      try {
-        while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
-          $out.Write($buf, 0, $n); $done += $n
-          if (((Get-Date) - $last).TotalMilliseconds -ge 250) {
-            $last = Get-Date; $pct = if ($total -gt 0) { [int](100 * $done / $total) } else { -1 }
-            Set-Status 'downloading' ('Downloading PSWloader {0} - {1:N0} of {2:N0} MB' -f $tag, ($done / 1MB), ($total / 1MB)) $pct @{ done = $done; total = $total }
+      while ($true) {
+        $resp = $null; $in = $null
+        try {
+          $wr = [Net.HttpWebRequest]::Create($url); $wr.UserAgent = 'PSWloader-Updater'; $wr.Timeout = 30000; $wr.ReadWriteTimeout = 60000
+          if ($done -gt 0) { $wr.AddRange([int64]$done) }
+          $resp = $wr.GetResponse()
+          if ($done -gt 0 -and [int]$resp.StatusCode -ne 206) { Log "resume refused (HTTP $([int]$resp.StatusCode)) - from the start"; $out.SetLength(0); $done = 0 }
+          if ($done -eq 0 -and $resp.ContentLength -gt 0) { $total = $resp.ContentLength }
+          $in = $resp.GetResponseStream()
+          while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+            $out.Write($buf, 0, $n); $done += $n
+            if (((Get-Date) - $last).TotalMilliseconds -ge 250) {
+              $last = Get-Date; $pct = if ($total -gt 0) { [int](100 * $done / $total) } else { -1 }
+              Set-Status 'downloading' ('Downloading PSWloader {0} - {1:N0} of {2:N0} MB' -f $tag, ($done / 1MB), ($total / 1MB)) $pct @{ done = $done; total = $total }
+            }
           }
-        }
-      } finally { $out.Close(); $in.Close(); $resp.Close() }
+          if ($total -gt 0 -and $done -lt $total) { throw "the connection ended at $done of $total bytes" }
+          break
+        } catch {
+          $tries++
+          if ($tries -ge 8) { throw }
+          Log "download interrupted at $done bytes (try $tries): $($_.Exception.Message) - resuming"
+          Set-Status 'downloading' ('Connection lost - resuming at {0:N0} MB ...' -f ($done / 1MB)) $(if ($total -gt 0) { [int](100 * $done / $total) } else { -1 }) @{ done = $done; total = $total }
+          Start-Sleep -Seconds ([Math]::Min(2 * $tries, 10))
+        } finally { if ($in) { $in.Close() }; if ($resp) { $resp.Close() } }
+      }
     } catch { Fail "The download stopped ($($_.Exception.Message)). Try again." }
+    finally { $out.Close() }
     if ($total -gt 0 -and $done -ne $total) { Fail 'The download is incomplete. Try again.' }
     Set-Status 'verifying' 'Checking the package ...' 100 @{ done = $done; total = $total }
     $have = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToUpperInvariant()

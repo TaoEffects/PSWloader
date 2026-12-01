@@ -1,4 +1,4 @@
-# PSWUpdateCheck.ps1 (v1.3, PSWloader v1.3.2: a newer release opens the PSWloader Dashboard on its Updates page - download, progress, install and restart happen there, no window of its own and no administrator prompt; -Legacy = the old window and the updater with a prompt, for installations without the task "PSWloader Update"; v1.2: windows in the PSWloader look) - Silent boot-time update checker for PSWloader on Windows 11.
+# PSWUpdateCheck.ps1 (v1.4, PSWloader v1.3.2: v1.4: an outdated PSWloader.elf opens the Dashboard on Health instead of a window; v1.3: a newer release opens the PSWloader Dashboard on its Updates page - download, progress, install and restart happen there, no window of its own and no administrator prompt; -Legacy = the old window and the updater with a prompt, for installations without the task "PSWloader Update"; v1.2: windows in the PSWloader look) - Silent boot-time update checker for PSWloader on Windows 11.
 # Reads C:\ProgramData\PSWloader\updater.json and C:\ProgramData\PSWloader\version.json.
 # Exits silently if disabled, offline, or already up to date.
 # If a newer GitHub release is available, prompts the user to download & run the Updater,
@@ -189,11 +189,18 @@ try {
         $have = Get-FwRev $bios
         if ($null -eq $have -or $have -lt $need) {
             Write-Log "Outdated PSWloader.elf/firmware: running '$bios', this installation needs $($vjFw.minFirmware) or newer"
+            # v1.4: with the Dashboard no window - its Health page has the firmware check with the same advice
+            $dashFw = "$env:ProgramFiles\PSWloader\PSWDashboard.ps1"
+            if (-not $Legacy -and -not $Preview -and (Test-Path -LiteralPath $dashFw)) {
+                try { if (-not (Test-Path 'HKCU:\Software\PSWloader')) { New-Item -Path 'HKCU:\Software\PSWloader' -Force | Out-Null }; Set-ItemProperty -Path 'HKCU:\Software\PSWloader' -Name OpenPage -Value 'Health' -Type String } catch { }
+                Start-Process "$env:SystemRoot\System32\conhost.exe" -ArgumentList "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dashFw`"" -WindowStyle Hidden
+            } else {
             [void](Show-PswDialog -Bar 'PSWloader' -Head 'PSWloader.elf is outdated' -One 'Close' -Text (
                 "This Windows is set up for PSWloader $($vjFw.version) (firmware $($vjFw.minFirmware) or newer), " +
                 "but the console was started with an older PSWloader.elf (running: $bios).`n`n" +
                 "Restarts, drivers and fan control can fail.`n`n" +
                 "Replace PSWloader.elf in your Payload Manager with the one from the $($vjFw.version) release, then start PSWloader again."))
+            }
         }
     }
 } catch { Write-Log "Firmware check skipped: $($_.Exception.Message)" }
@@ -310,7 +317,7 @@ $isBeta = [bool]($release -and $release.prerelease)
 #    task are installed; otherwise the v1.2 window below
 $dash = "$env:ProgramFiles\PSWloader\PSWDashboard.ps1"
 if (-not $Legacy -and -not $Preview -and (Test-Path -LiteralPath $dash) -and (Get-ScheduledTask -TaskName 'PSWloader Update' -ErrorAction SilentlyContinue)) {
-    try { New-Item -Path 'HKCU:\Software\PSWloader' -Force | Out-Null; Set-ItemProperty -Path 'HKCU:\Software\PSWloader' -Name OpenPage -Value 'Updates' -Type String } catch { }
+    try { if (-not (Test-Path 'HKCU:\Software\PSWloader')) { New-Item -Path 'HKCU:\Software\PSWloader' -Force | Out-Null }; Set-ItemProperty -Path 'HKCU:\Software\PSWloader' -Name OpenPage -Value 'Updates' -Type String } catch { }
     Start-Process "$env:SystemRoot\System32\conhost.exe" -ArgumentList "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dash`" -Page Updates" -WindowStyle Hidden
     Write-Log "PSWloader $latestStr is available - opened the Dashboard on Updates"
     exit 0
@@ -325,7 +332,7 @@ Write-Log "User selected: $($script:choice)"
 if ($script:choice -eq 'Disable') {
     try {
         # v1.2: per user (no administrator rights needed); the PSWloader Dashboard shows and changes the same switch
-        New-Item -Path 'HKCU:\Software\PSWloader' -Force | Out-Null
+        if (-not (Test-Path 'HKCU:\Software\PSWloader')) { New-Item -Path 'HKCU:\Software\PSWloader' -Force | Out-Null }   # never -Force on an existing key: it empties it
         Set-ItemProperty -Path 'HKCU:\Software\PSWloader' -Name AutoUpdateCheck -Value 0 -Type DWord
         Write-Log 'Disabled the automatic update check (HKCU AutoUpdateCheck = 0)'
         [void](Show-PswDialog -Bar 'PSWloader Update' -Head 'Update checks turned off' -One 'Close' `

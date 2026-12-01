@@ -122,6 +122,7 @@ struct ps5_hp {
     uint64_t ok_ms[PS5_HP_RATE_MAX];
     unsigned ok_n, window_msgs, attempt;
     int pending, unplugged, baseline_done, held;
+    uint32_t prog_seq, prog_echoes;        /* v1.31: successful KMD programs; echoes since the last one (verdict for the KMD) */
     int last_result;
     unsigned last_stage;
     /* last processed EDID, fixed (Linux fix_edid), for the caller to publish */

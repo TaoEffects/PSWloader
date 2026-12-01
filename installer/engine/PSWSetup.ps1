@@ -1,6 +1,8 @@
-# PSWSetup.ps1 v0.7.1 - engine of "PSWloader Setup". Started by PSWSetup.exe (same folder layout:
+# PSWSetup.ps1 v0.7.2 - engine of "PSWloader Setup". Started by PSWSetup.exe (same folder layout:
 #   <dir>\PSWSetup.exe, <dir>\engine\PSWSetup.ps1, <dir>\payload\...). Offline: everything comes from <dir>\payload.
 # Changelog:
+#   v0.7.2: NetMsi kept the LowerFilters list nested (Get-RegValue returns it as one object), appended ps5nvmsi at every run and joined
+#           the list with a space after the second update ("ps5nvmsi ps5nvmsi" - MediaTek Wi-Fi CM_PROB_REGISTRY); flattened, deduplicated, repairs it.
 #   v0.7.1: PowerPlan no longer forces the maximum processor state to 100 % - it is the user's setting (Windows default 100 %),
 #     and every PSWSetup run (also from the updater) reset a lower value.
 #   v0.7.0: new component NetMsi - third-party network controllers behind the Sony proxy (MediaTek Wi-Fi) get ps5nvmsi as
@@ -540,7 +542,9 @@ function Get-ProxyNetInstanceKeys {
 $Comp.NetMsi = @{ Default = $true; Phase = 2
   Detect = {
     $inst = @(Get-ProxyNetInstanceKeys)
-    [ordered]@{ Filter = ($inst.Count -eq 0) -or (@($inst | Where-Object { ([string[]](Get-RegValue $_ 'LowerFilters')) -notcontains 'ps5nvmsi' }).Count -eq 0)
+    # 0.7.2: ps5nvmsi exactly once and no entry with a space (an update before 0.7.2 joined the list into one name)
+    [ordered]@{ Filter = ($inst.Count -eq 0) -or (@($inst | Where-Object { $v = [string[]](Get-RegValue $_ 'LowerFilters')
+                    @($v | Where-Object { $_ -ieq 'ps5nvmsi' }).Count -ne 1 -or @($v | Where-Object { $_ -match '\s' }).Count }).Count -eq 0)
                 MsiLimit1 = ($inst.Count -eq 0) -or (@($inst | Where-Object { (Get-RegValue "$_\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties" 'MessageNumberLimit') -ne 1 }).Count -eq 0)
                 DriverCurrent = ($inst.Count -eq 0) -or (Test-FileHashIs "$env:SystemRoot\System32\drivers\ps5nvmsi.sys" (Get-PayloadEntry 'drivers/ps5nvmsi/ps5nvmsi.sys').sha256) } }
   Install = {
@@ -554,8 +558,12 @@ $Comp.NetMsi = @{ Default = $true; Phase = 2
     foreach ($kv in @(@('MsiAddrTemplate', 0xFEE0000C, 'DWord'), @('MsiDataTemplate', 0x4900, 'DWord'), @('MsiDestKind', 2, 'DWord'))) {
       if ($null -eq (Get-RegValue "$sv\Parameters" $kv[0])) { Set-RegValue NetMsi "$sv\Parameters" $kv[0] $kv[1] $kv[2] | Out-Null } }
     foreach ($k in $inst) {
-      $lf = @(@(Get-RegValue $k 'LowerFilters') | Where-Object { $_ })
-      if ($lf -notcontains 'ps5nvmsi') { Set-RegValue NetMsi $k 'LowerFilters' ([string[]](@($lf) + 'ps5nvmsi')) MultiString | Out-Null; $script:RebootNeeded = $true }
+      # 0.7.2: Get-RegValue returns the list as ONE object - @(...) | Where-Object kept it nested, -notcontains never matched, the
+      # filter was appended at every run and the nested list was joined with a space ("ps5nvmsi ps5nvmsi" = no such service,
+      # Wi-Fi code 10/CM_PROB_REGISTRY after the second update). Now flattened, split, duplicates out, ps5nvmsi once at the end.
+      $lf = @(@(Get-RegValue $k 'LowerFilters') | ForEach-Object { $_ } | ForEach-Object { "$_" -split '\s+' } | Where-Object { $_ })
+      $want = @(@($lf | Where-Object { $_ -ine 'ps5nvmsi' } | Select-Object -Unique) + 'ps5nvmsi')
+      if (($lf -join '|') -ne ($want -join '|')) { Set-RegValue NetMsi $k 'LowerFilters' ([string[]]$want) MultiString | Out-Null; $script:RebootNeeded = $true }
       $msi = "$k\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
       if (Set-RegValue NetMsi $msi 'MSISupported' 1 DWord) { $script:RebootNeeded = $true }
       if (Set-RegValue NetMsi $msi 'MessageNumberLimit' 1 DWord) { $script:RebootNeeded = $true } }
@@ -567,7 +575,7 @@ $Comp.Storage = @{ Phase = 2
   Default = $false   # set below from the hardware
   Detect = {
     $r = [ordered]@{}
-    $uf = @(Get-RegValue $DiskClass 'UpperFilters'); $r.UpperFiltersFirst = ($uf.Count -gt 0 -and $uf[0] -ieq 'ps5m2flt')
+    $uf = @(@(Get-RegValue $DiskClass 'UpperFilters') | ForEach-Object { $_ }); $r.UpperFiltersFirst = ($uf.Count -gt 0 -and $uf[0] -ieq 'ps5m2flt')   # 0.7.2: flat (nested, [0] was the whole list)
     $r.m2fltBoot = ((Get-RegValue "$CS\Services\ps5m2flt" 'Start') -eq 0)
     $r.nvmsiBoot = ((Get-RegValue "$CS\Services\ps5nvmsi" 'Start') -eq 0)
     $r.Files = (Test-FileHashIs "$env:SystemRoot\System32\drivers\ps5m2flt.sys" (Get-PayloadEntry 'drivers/ps5m2flt/ps5m2flt.sys').sha256) -and

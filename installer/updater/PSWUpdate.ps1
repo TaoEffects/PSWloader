@@ -499,7 +499,7 @@ LogOk "Verified BCD boot configuration"
 # 4c. Prevent Windows Update from overwriting PS5 drivers
 try {
     $wuKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
-    New-Item -Path $wuKey -Force | Out-Null
+    if (-not (Test-Path $wuKey)) { New-Item -Path $wuKey -Force | Out-Null }   # v1.3.2: -Force on the existing key emptied the WU policies (AU subkey included)
     Set-ItemProperty -Path $wuKey -Name 'ExcludeWUDriversInQualityUpdate' -Value 1 -Type DWord
     LogOk "Verified ExcludeWUDriversInQualityUpdate = 1"
 } catch {
@@ -547,7 +547,7 @@ try {
 try {
     foreach ($hd in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\VEN_1002&DEV_13EA*' })) {
         $mk = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($hd.InstanceId)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
-        New-Item -Path $mk -Force | Out-Null
+        if (-not (Test-Path $mk)) { New-Item -Path $mk -Force | Out-Null }   # v1.3.2: -Force emptied the key (MessageNumberLimit)
         if ((Get-ItemProperty -Path $mk -Name MSISupported -ErrorAction SilentlyContinue).MSISupported -ne 1) {
             Set-ItemProperty -Path $mk -Name MSISupported -Value 1 -Type DWord
             LogOk "HDMI audio ($($hd.InstanceId)): MSISupported = 1"

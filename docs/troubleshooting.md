@@ -49,6 +49,12 @@ through *Boot once from ...* in the Boot Manager, usually after the restart an N
 
 ## Common issues
 
+### The console crashes back to GameOS after starting PSWloader.elf, or does not enter rest mode
+kstuff and etaHEN change the system kernel. They are not compatible with PSWloader (as with PS5 Linux): after the
+hypervisor step the console crashes (kernel panic, it restarts into GameOS) or stays awake. Since release 2026-12-01
+`PSWloader.elf` stops with a message when one of them is running. Remove kstuff and etaHEN from your autoload (other
+payloads such as FTP can stay), restart the console and start `PSWloader.elf` again.
+
 ### No disks listed in Windows Setup
 The PS5 storage drivers in Windows Setup need test signing in the boot entry of the USB installer drive. On a FAT32
 drive PSWloader sets it by itself. On an NTFS drive (Rufus) PSWloader sets it in the first start and restarts the console once

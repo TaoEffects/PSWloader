@@ -10,6 +10,8 @@
  *         task "PSWloader Update" installed it opens the Dashboard's Updates page and ends - the update runs there (the SYSTEM
  *         task fetches the package of this version from GitHub, progress and restart in the Dashboard). Otherwise (an older
  *         installation, or /legacy) it restarts itself elevated (one prompt) and updates as before.
+ * v1.5: an updater older than the installation opens the Dashboard's Updates page too (it shows the installed and the
+ *         newest version) instead of the "newer PSWloader is installed" window - with the Dashboard no window of its own.
  * v1.3.1: the result dialog says first that the update is installed and a restart applies it; warnings are listed by their
  *         own text (C:\PSWSetup\Update\last-warnings.txt, first three) instead of a general "could not be updated". */
 #include <windows.h>
@@ -278,6 +280,19 @@ static void hkcu_set(const wchar_t *name, const wchar_t *value)
 {
     RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\PSWloader", name, REG_SZ, value, (DWORD)((wcslen(value) + 1) * sizeof(wchar_t)));
 }
+/* v1.5: the Dashboard on its Updates page (HKCU OpenPage; a running Dashboard takes the request) - 1 when started */
+static int open_dashboard_updates(const wchar_t *dash)
+{
+    wchar_t sys[MAX_PATH], conhost[MAX_PATH], line[2048];
+    hkcu_set(L"OpenPage", L"Updates");
+    GetSystemDirectoryW(sys, MAX_PATH);
+    swprintf(conhost, MAX_PATH, L"%ls\\conhost.exe", sys);
+    swprintf(line, 2048, L"\"%ls\" --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%ls\" -Page Updates", conhost, dash);
+    STARTUPINFOW si; PROCESS_INFORMATION pi; ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si); ZeroMemory(&pi, sizeof(pi));
+    if (!CreateProcessW(conhost, line, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return 0;
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return 1;
+}
 
 int wmain(int argc, wchar_t **argv)
 {
@@ -339,6 +354,8 @@ int wmain(int argc, wchar_t **argv)
 
     /* v1.1: never downgrade - an older updater would put older drivers, scripts and firmware files on a newer install */
     if (cur_ver[0] && ver_cmp(target_ver, cur_ver) == -1) {
+        wchar_t dashd[MAX_PATH];
+        if (!quiet && !legacy && dashboard_ready(dashd, MAX_PATH) && open_dashboard_updates(dashd)) return 3;   /* v1.5 */
         if (!quiet) {
             wchar_t msg[1024];
             swprintf(msg, 1024,
@@ -371,19 +388,10 @@ int wmain(int argc, wchar_t **argv)
     if (!is_elevated()) {
         wchar_t dash[MAX_PATH], self[MAX_PATH], args[4096] = L"/legacy";
         if (!legacy && !quiet && dashboard_ready(dash, MAX_PATH)) {
-            wchar_t sys[MAX_PATH], conhost[MAX_PATH], line[2048];
             GetModuleFileNameW(NULL, self, MAX_PATH);
             hkcu_set(L"UpdLocalVersion", target_ver);
             hkcu_set(L"UpdLocalExe", self);
-            hkcu_set(L"OpenPage", L"Updates");
-            GetSystemDirectoryW(sys, MAX_PATH);
-            swprintf(conhost, MAX_PATH, L"%ls\\conhost.exe", sys);
-            swprintf(line, 2048, L"\"%ls\" --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%ls\" -Page Updates", conhost, dash);
-            STARTUPINFOW si; PROCESS_INFORMATION pi; ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si); ZeroMemory(&pi, sizeof(pi));
-            if (CreateProcessW(conhost, line, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
-                CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-                return 0;
-            }
+            if (open_dashboard_updates(dash)) return 0;
         }
         if (legacy) {   /* already restarted for elevation and still not elevated (UAC off for a standard user): stop, no loop */
             if (!quiet) pswdlg(L"PSWloader Updater", L"Administrator rights are needed",

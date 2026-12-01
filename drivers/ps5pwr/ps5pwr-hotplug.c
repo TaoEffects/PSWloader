@@ -232,7 +232,7 @@ static int echo_check(struct ps5_hp *hp, uint64_t now)
     unsigned since = echo ? (unsigned)(now - hp->echo_ref_ms) : 0;
     hp->echo_ref_ms = 0;
     if (!echo) { hp->echo_n = 0; hp->short_next = 0; return 0; }
-    hp->echo_n++; hp->c.echoes++;
+    hp->echo_n++; hp->c.echoes++; hp->prog_echoes++;   /* v1.31: the KMD reads it as the verdict on its last program */
     if (hp->echo_n >= PS5_HP_ECHO_HOLD) {
         hp->held = 1; hp->pending = 0;
         ps5_hp_log(hp->log_ctx, "hotplug: unplug %u ms after the bridge start: echo %u in a row - no more replays until a real replug",
@@ -247,7 +247,7 @@ static int echo_check(struct ps5_hp *hp, uint64_t now)
 
 void ps5_hp_program_done(struct ps5_hp *hp, int result, uint64_t now_ms)
 {
-    if (result == 0) hp->echo_ref_ms = now_ms ? now_ms : 1;
+    if (result == 0) { hp->echo_ref_ms = now_ms ? now_ms : 1; hp->prog_seq++; hp->prog_echoes = 0; }   /* v1.31: verdict counters */
 }
 
 void ps5_hp_process(struct ps5_hp *hp, uint64_t now_ms)
