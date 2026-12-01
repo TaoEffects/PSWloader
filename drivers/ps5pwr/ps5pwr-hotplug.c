@@ -122,6 +122,8 @@ void ps5_hp_arm_reset(struct ps5_hp *hp, uint64_t now_ms)
     hp->due_ms = hp->guard_until_ms = hp->quiet_until_ms = 0;
     hp->armed_ms = hp->window_ms = now_ms;
     hp->last_result = 0; hp->last_stage = 0;
+    hp->echo_ref_ms = hp->events_on_at_ms = hp->resumed_ms = 0;   /* v1.29 */
+    hp->echo_n = hp->quiet_ms = 0; hp->events_off = hp->resume_answer = 0;
 }
 
 int ps5_hp_events(struct ps5_hp *hp, const struct ps5_icc_io *io, struct ps5_hdmi_commands *p, int on)
@@ -158,12 +160,17 @@ static void edid_event(struct ps5_hp *hp, const struct ps5_hp_event *ev, uint64_
 {
     unsigned size = ev->size, keep = size < PS5_HP_EDID_MAX ? size : PS5_HP_EDID_MAX;
     uint8_t raw0 = hp->edid[0];
+    uint32_t prev_crc = hp->sink_crc;
     copy(hp->pub_edid, hp->edid, keep);
     ps5_hp_edid_fix(hp->pub_edid);
     int same = hp->boot_edid_bytes && size == hp->boot_edid_bytes && size <= PS5_HP_EDID_MAX &&
                same_bytes(hp->pub_edid, hp->boot_edid, size);
     unsigned v = (unsigned)hp->pub_edid[8] << 8 | hp->pub_edid[9];
     hp->pub_bytes = keep; hp->pub_same = same; hp->pub_new = 1;
+    hp->sink_crc = ps5_hdmi_mode_crc32(hp->pub_edid, keep);
+    /* v1.29: the sink of the last pick sending its EDID again is no new sink - every pick makes the KMD replug Windows and
+     * change the mode; with a sink that pulses HPD that was a pick (and a Windows mode change) every few seconds */
+    int same_pick = hp->pick.seq && hp->pick.edid_bytes == keep && same_bytes(hp->pub_edid, hp->pick.edid, keep);
     hp->c.edid++;
     if (same) hp->c.edid_same++; else hp->c.edid_diff++;
     ps5_hp_log(hp->log_ctx, "hotplug: EDID %u B %c%c%c/%04x byte0=%02x crc=%08x: %s", size,
@@ -173,14 +180,15 @@ static void edid_event(struct ps5_hp *hp, const struct ps5_hp_event *ev, uint64_
                same ? "same as boot" : (hp->boot_edid_bytes ? "DIFFERENT from boot" : "no boot EDID"));
     /* v1.13: pick + publish; the replay below still restores the current mode. v1.13.1: after a first pick the boot sink
      * is picked too, so the KMD gets its EDID back (Windows otherwise keeps the other monitor's descriptor). */
-    if ((!same || hp->pick.seq) && hp->mode == PS5_HP_PICK) {
+    if ((!same || hp->pick.seq) && !same_pick && hp->mode == PS5_HP_PICK) {
         uint32_t seq = hp->pick.seq + 1;
         ps5_hp_pick_from_edid(hp->pub_edid, keep, PS5_HP_PICK_MASK, &hp->pick);
         hp->pick.seq = seq; hp->pick_new = 1;
         ps5_hp_log(hp->log_ctx, "hotplug: other sink: picked mode %u (%s, %u Hz, offered %03x, edid_ok %u) seq %u",
                    hp->pick.mode_id, ps5_display_modes[hp->pick.mode_id].name, hp->pick.refresh_hz, hp->pick.offered_mask,
                    hp->pick.edid_ok, seq);
-    } else if (!same) ps5_hp_log(hp->log_ctx, "hotplug: other sink: mode change not supported, current mode kept");
+    } else if (same_pick && hp->mode == PS5_HP_PICK) ps5_hp_log(hp->log_ctx, "hotplug: same sink as pick %u: not picked again", hp->pick.seq);
+    else if (!same) ps5_hp_log(hp->log_ctx, "hotplug: other sink: mode change not supported, current mode kept");
     if (hp->mode == PS5_HP_LOG) {
         hp->c.log_only++; hp->baseline_done = 1;
         ps5_hp_log(hp->log_ctx, "hotplug: log-only mode (HotplugMode=1): no replay");
@@ -190,6 +198,16 @@ static void edid_event(struct ps5_hp *hp, const struct ps5_hp_event *ev, uint64_
         ps5_hp_log(hp->log_ctx, "hotplug: current mode unknown: no replay (firmware should publish Ps5HdmiMode)");
         return;
     }
+    /* v1.29: 01 + the same EDID right after the events came back from a quiet replay = the EMC's events-on answer; the
+     * bridge was programmed with the events off and was not touched since -> no replay (it would restart the echo) */
+    if ((hp->resume_answer || (hp->resumed_ms && !hp->unplugged)) && hp->sink_crc == prev_crc && now - hp->resumed_ms < PS5_HP_ARM_MS) {
+        hp->resume_answer = 0; hp->unplugged = 0; hp->baseline_done = 1; hp->c.baseline++;
+        ps5_hp_log(hp->log_ctx, "hotplug: same EDID %u ms after events-on (quiet resume): initial report, no replay",
+                   (unsigned)(now - hp->resumed_ms));
+        hp->resumed_ms = 0;
+        return;
+    }
+    hp->resume_answer = 0; hp->resumed_ms = 0;
     if (hp->held) {
         hp->c.held++;
         ps5_hp_log(hp->log_ctx, "hotplug: on hold after %u replays in %u s: waiting for an unplug event",
@@ -218,12 +236,63 @@ static void edid_event(struct ps5_hp *hp, const struct ps5_hp_event *ev, uint64_
     ps5_hp_log(hp->log_ctx, "hotplug: replay scheduled in %u ms", delay);
 }
 
+/* v1.29: classify an unplug - events-on answer after a quiet resume, echo of the last replay, or a real one */
+static void echo_check(struct ps5_hp *hp, uint64_t now)
+{
+    if (hp->resumed_ms && now - hp->resumed_ms < PS5_HP_ARM_MS) {
+        unsigned q = hp->quiet_ms * 2u > PS5_HP_QUIET_MAX_MS ? PS5_HP_QUIET_MAX_MS : hp->quiet_ms * 2u;
+        hp->resume_answer = 1; hp->quiet_ms = q ? q : PS5_HP_QUIET_MS;
+        ps5_hp_log(hp->log_ctx, "hotplug: unplug %u ms after events-on (quiet resume): events-on answer, next quiet %u ms",
+                   (unsigned)(now - hp->resumed_ms), hp->quiet_ms);
+        hp->echo_ref_ms = 0;
+        return;                                  /* resumed_ms stays: the EDID that follows must come within PS5_HP_ARM_MS */
+    } else if (hp->echo_ref_ms && now - hp->echo_ref_ms <= PS5_HP_ECHO_MS) {
+        hp->echo_n++; hp->c.echoes++;
+        ps5_hp_log(hp->log_ctx, "hotplug: unplug %u ms after the replay: echo %u", (unsigned)(now - hp->echo_ref_ms), hp->echo_n);
+        if (hp->echo_n >= PS5_HP_ECHO_LOOP) {
+            unsigned q = hp->quiet_ms * 2u > PS5_HP_QUIET_MAX_MS ? PS5_HP_QUIET_MAX_MS : hp->quiet_ms * 2u;
+            hp->quiet_ms = q ? q : PS5_HP_QUIET_MS;
+            ps5_hp_log(hp->log_ctx, "hotplug: echo loop (%u in a row): replays with the HDMI events off from now on, then %u ms quiet (as the firmware)",
+                       hp->echo_n, hp->quiet_ms);
+        }
+    } else {
+        hp->echo_n = 0; hp->resume_answer = 0;
+    }
+    hp->echo_ref_ms = 0; hp->resumed_ms = 0;
+}
+
+int ps5_hp_quiet_wanted(const struct ps5_hp *hp) { return hp->quiet_ms && !hp->events_off; }
+
+void ps5_hp_quiet_off(struct ps5_hp *hp, int result)
+{
+    if (result) { ps5_hp_log(hp->log_ctx, "hotplug: HDMI events off failed (%d): replay with the events on", result); return; }
+    hp->events_off = 1; hp->events_on_at_ms = 0;
+    ps5_hp_log(hp->log_ctx, "hotplug: HDMI events off for the replay (echo loop)");
+}
+
+int ps5_hp_resume_due(const struct ps5_hp *hp, uint64_t now_ms)
+{
+    return hp->events_off && hp->events_on_at_ms && now_ms >= hp->events_on_at_ms;
+}
+
+void ps5_hp_resumed(struct ps5_hp *hp, int result, uint64_t now_ms)
+{
+    if (result) {
+        hp->events_on_at_ms = now_ms + PS5_HP_RESUME_RETRY_MS;
+        ps5_hp_log(hp->log_ctx, "hotplug: HDMI events on failed (%d): retry in %u ms", result, PS5_HP_RESUME_RETRY_MS);
+        return;
+    }
+    hp->events_off = 0; hp->events_on_at_ms = 0; hp->resumed_ms = now_ms ? now_ms : 1;
+    ps5_hp_log(hp->log_ctx, "hotplug: HDMI events on again (quiet replay done)");
+}
+
 void ps5_hp_process(struct ps5_hp *hp, uint64_t now_ms)
 {
     while (hp->q_count) {
         struct ps5_hp_event ev = hp->q[hp->q_head];
         hp->q_head = (hp->q_head + 1) % PS5_HP_QUEUE; hp->q_count--;
         if (ev.event == PS5_HP_EV_UNPLUG) {
+            echo_check(hp, now_ms);
             hp->c.unplug++; hp->unplugged = 1; hp->held = 0;
             ps5_hp_log(hp->log_ctx, "hotplug: unplug (event 01, %u B)%s", ev.bytes,
                        hp->pending ? ": pending replay cancelled" : "");
@@ -293,6 +362,11 @@ void ps5_hp_replay_done(struct ps5_hp *hp, int result, uint64_t now_ms)
     hp->last_result = result;
     if (result == 0) {
         hp->c.replay_ok++; hp->pending = 0; hp->unplugged = 0; hp->guard_until_ms = now_ms + PS5_HP_GUARD_MS;
+        hp->echo_ref_ms = now_ms ? now_ms : 1;                     /* v1.29: an unplug within PS5_HP_ECHO_MS is an echo */
+        if (hp->events_off) {
+            hp->c.quiet_replays++; hp->events_on_at_ms = now_ms + hp->quiet_ms;
+            ps5_hp_log(hp->log_ctx, "hotplug: quiet replay ok: HDMI events stay off for %u ms", hp->quiet_ms);
+        }
         if (hp->ok_n < PS5_HP_RATE_MAX) hp->ok_ms[hp->ok_n++] = now_ms;
         else { for (unsigned i = 1; i < PS5_HP_RATE_MAX; i++) hp->ok_ms[i - 1] = hp->ok_ms[i]; hp->ok_ms[PS5_HP_RATE_MAX - 1] = now_ms; }
         ps5_hp_log(hp->log_ctx, "hotplug: replay ok; EDID events ignored for %u ms unless unplugged", PS5_HP_GUARD_MS);
@@ -305,6 +379,7 @@ void ps5_hp_replay_done(struct ps5_hp *hp, int result, uint64_t now_ms)
     }
     if (result == PS5_HP_ABORT_UNPLUG || result == PS5_HP_ABORT_STOP || result == PS5_HP_NO_MODE) {
         hp->c.replay_abort++; hp->pending = 0;
+        if (hp->events_off) hp->events_on_at_ms = now_ms ? now_ms : 1;   /* v1.29: events back on right away */
         ps5_hp_log(hp->log_ctx, "hotplug: replay aborted (%d) at stage %u", result, hp->last_stage);
         return;
     }
@@ -316,6 +391,7 @@ void ps5_hp_replay_done(struct ps5_hp *hp, int result, uint64_t now_ms)
                    hp->last_stage, result, hp->attempt + 1, PS5_HP_MAX_ATTEMPTS, wait);
     } else {
         hp->c.replay_fail++; hp->pending = 0; hp->guard_until_ms = now_ms + PS5_HP_GUARD_MS;
+        if (hp->events_off) hp->events_on_at_ms = now_ms ? now_ms : 1;   /* v1.29 */
         ps5_hp_log(hp->log_ctx, "hotplug: replay failed %u times (last %d at stage %u): waiting for the next event",
                    PS5_HP_MAX_ATTEMPTS, result, hp->last_stage);
     }

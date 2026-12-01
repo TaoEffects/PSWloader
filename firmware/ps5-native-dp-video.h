@@ -168,13 +168,21 @@ STATIC VOID Ps5NativeDisplaySelect(VOID) {
     Info.dtd[0].h,Info.dtd[0].v,Info.dtd[0].clock_khz,Info.dtd_count,Info.vic_count,Info.max_tmds_khz,Info.hf_max_tmds_khz,Info.scdc));
 }
 /* ------------------------------------------------------------------------------------------------ */
+/* r6.2.5 (generic like PS5 Linux / amdgpu DC): the link may sit on any PHY. DC drives a link on PHY n with stream
+ * encoder n (its preferred engine), so the whole DIG/DP block follows the link: every DIG0/DP0 offset (0x154A0-0x1589F,
+ * DCN 2.0.1: DIGn/DPn = DIG0/DP0 + n*0x400) is moved to the instance of the sink's PHY here, in one place. OTG 0 and the
+ * pipe stay; DIG_FE_CNTL selects OTG 0 and DIG_BE_CNTL the FE of the same instance (dcn201-link.c). */
+STATIC UINT32 mPs5DigInst;
+STATIC uint32_t Ps5DigMap(uint32_t Offset) {
+ return (Offset>=0x154A0U && Offset<0x158A0U) ? Offset+0x400U*mPs5DigInst : Offset;
+}
 STATIC int VideoRead(void *Context,uint32_t Offset,uint32_t *Value) {
  EFI_PCI_IO_PROTOCOL *Pci=Context;
- return EFI_ERROR(Pci->Mem.Read(Pci,EfiPciIoWidthUint32,5,Offset,1,Value))?-1:0;
+ return EFI_ERROR(Pci->Mem.Read(Pci,EfiPciIoWidthUint32,5,Ps5DigMap(Offset),1,Value))?-1:0;
 }
 STATIC int VideoWrite(void *Context,uint32_t Offset,uint32_t Value) {
  EFI_PCI_IO_PROTOCOL *Pci=Context;
- return EFI_ERROR(Pci->Mem.Write(Pci,EfiPciIoWidthUint32,5,Offset,1,&Value))?-1:0;
+ return EFI_ERROR(Pci->Mem.Write(Pci,EfiPciIoWidthUint32,5,Ps5DigMap(Offset),1,&Value))?-1:0;
 }
 STATIC void VideoDelay(void *Context,unsigned Us) {(VOID)Context;gBS->Stall(Us);}
 STATIC VOID VideoState(EFI_PCI_IO_PROTOCOL *Pci) {
@@ -443,7 +451,9 @@ STATIC EFI_STATUS Ps5NativeDpArmTiming(EFI_PCI_IO_PROTOCOL *Pci,CONST UINT8 *Rom
 STATIC EFI_STATUS Ps5NativeDpReset(EFI_PCI_IO_PROTOCOL *Pci,CONST UINT8 *Rom,
                                   CONST struct ps5_dcn201_link *Link) {
  (VOID)Rom;
- if(Link->phy!=0)return EFI_UNSUPPORTED;
+ if(Link->phy>1){DEBUG((DEBUG_ERROR,"PS5 DP video: PHY %u is not a PS5 display PHY, stop\n",Link->phy));return EFI_UNSUPPORTED;}
+ mPs5DigInst=Link->phy;   /* r6.2.5: DIG/DP instance = the sink's PHY */
+ DEBUG((DEBUG_ERROR,"PS5 DP video: sink on PHY %u - DIG/DP instance %u, OTG 0\n",Link->phy,mPs5DigInst));
  PS5_HDMI_VIDEO_PROTOCOL *Video=NULL;
  EFI_STATUS Status=gBS->LocateProtocol(&mPs5HdmiVideoGuid,NULL,(VOID **)&Video);
  if(EFI_ERROR(Status) || !Video || !Video->Stage)return EFI_NOT_READY;
@@ -494,7 +504,8 @@ STATIC VOID Ps5HdmiRelink(VOID) {
 #endif
 STATIC EFI_STATUS Ps5NativeDpVideo(EFI_PCI_IO_PROTOCOL *Pci,CONST UINT8 *Rom,unsigned Phy) {
  (VOID)Rom;
- if(Phy!=0)return EFI_UNSUPPORTED; /* fixed DP0/DIGA/OTG0 routing */
+ if(Phy>1)return EFI_UNSUPPORTED;
+ mPs5DigInst=Phy;   /* r6.2.5: the DIG/DP block of the sink's PHY, OTG 0 */
  PS5_HDMI_VIDEO_PROTOCOL *Video=NULL;
  EFI_STATUS Status=gBS->LocateProtocol(&mPs5HdmiVideoGuid,NULL,(VOID **)&Video);
  if(EFI_ERROR(Status) || !Video || !Video->Stage)return EFI_NOT_READY;

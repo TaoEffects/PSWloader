@@ -720,6 +720,70 @@ static void test_program_timing(void)
     }
 }
 
+/* v1.29: the sink of selfcheck 2026-12-01 (Slim + Hisense): 01 + the same EDID ~250 ms after every replay. Two echoes in a
+ * row -> replay with the HDMI events off, events back after the quiet time, the events-on answer starts no replay. */
+static void drv_tick(uint64_t now)
+{
+    if (ps5_hp_resume_due(&HP, now)) ps5_hp_resumed(&HP, ps5_hp_events(&HP, &IO, &PKT, 1), now);
+    tick(now);
+}
+static int drv_run_due(uint64_t now)
+{
+    if (!ps5_hp_due(&HP, now)) return 0;
+    if (ps5_hp_quiet_wanted(&HP)) ps5_hp_quiet_off(&HP, ps5_hp_events(&HP, &IO, &PKT, 0));
+    int r = ps5_hp_replay(&HP, &IO, &PKT, 0, 0);
+    ps5_hp_replay_done(&HP, r, now);
+    ps5_hp_process(&HP, now);
+    return 1;
+}
+static void echo(uint64_t t, const uint8_t *raw) { queue_unplug(); queue_edid(raw, 256, 256); drv_tick(t); }
+static void test_echo_loop(void)
+{
+    uint8_t raw[256]; raw_edid(EDID_A, raw);
+    mock_reset(); verde_setup(PS5_HP_PICK);
+    echo(10000, raw);                                           /* a real replug */
+    CHECK(HP.pending && drv_run_due(10500) && HP.c.replay_ok == 1 && !HP.events_off);
+    echo(10750, raw);                                           /* echo 1: replayed as before */
+    CHECK(HP.echo_n == 1 && HP.quiet_ms == 0 && HP.pending && !ps5_hp_quiet_wanted(&HP));
+    CHECK(drv_run_due(11250) && !HP.events_off);
+    echo(11500, raw);                                           /* echo 2: loop */
+    CHECK(HP.echo_n == 2 && HP.quiet_ms == PS5_HP_QUIET_MS && HP.c.echoes == 2 && HP.pending && ps5_hp_quiet_wanted(&HP));
+    unsigned before = M.submits;
+    CHECK(drv_run_due(12000) && HP.events_off && HP.c.quiet_replays == 1 && HP.last_result == 0);
+    CHECK(M.submits > before + 1);                              /* events-off packet + the stages */
+    for (uint64_t t = 12000; t < 12000 + PS5_HP_QUIET_MS; t += 250) { CHECK(!ps5_hp_resume_due(&HP, t)); drv_tick(t); }
+    drv_tick(12000 + PS5_HP_QUIET_MS);                          /* events on again */
+    CHECK(!HP.events_off && HP.resumed_ms == 12000 + PS5_HP_QUIET_MS);
+    echo(17100, raw);                                           /* the EMC's events-on answer: no replay */
+    CHECK(!HP.pending && HP.quiet_ms == 2 * PS5_HP_QUIET_MS && HP.c.replays == 3);
+    for (uint64_t t = 17100; t < 50000; t += 250) { drv_tick(t); CHECK(!drv_run_due(t)); }
+    echo(60000, raw);                                           /* a real replug later: quiet replay (sticky) */
+    CHECK(HP.pending && HP.echo_n == 0 && drv_run_due(60500) && HP.events_off && HP.c.quiet_replays == 2);
+    drv_tick(60500 + 2 * PS5_HP_QUIET_MS);
+    CHECK(!HP.events_off && HP.c.replays == 4);
+    /* a sink that answers late (> PS5_HP_ECHO_MS) is no echo */
+    mock_reset(); verde_setup(PS5_HP_PICK);
+    echo(10000, raw); CHECK(drv_run_due(10500));
+    echo(10500 + PS5_HP_ECHO_MS + 1, raw); CHECK(HP.echo_n == 0 && HP.c.echoes == 0 && HP.pending);
+    CHECK(drv_run_due(12600)); echo(14600, raw); CHECK(HP.echo_n == 0 && HP.quiet_ms == 0);
+}
+/* v1.29: the sink of the last pick sending its EDID again is not picked again (each pick = a KMD replug + mode change) */
+static void test_pick_not_repeated(void)
+{
+    uint8_t dell[256], raw[256];
+    CHECK(load("dell-s3422dwg-edid.bin", dell, 256) == 256);
+    mock_reset(); hp_setup(PS5_HP_PICK, 1);
+    raw_edid(EDID_A, raw); queue_edid(raw, 256, 256); tick(1200);
+    raw_edid(dell, raw); queue_edid(raw, 256, 256); tick(1500);
+    CHECK(HP.pick_new && HP.pick.seq == 1); HP.pick_new = 0;
+    queue_unplug(); queue_edid(raw, 256, 256); tick(20000);
+    CHECK(!HP.pick_new && HP.pick.seq == 1);
+    raw_edid(EDID_A, raw); queue_unplug(); queue_edid(raw, 256, 256); tick(40000);
+    CHECK(HP.pick_new && HP.pick.seq == 2); HP.pick_new = 0;
+    for (unsigned i = 0; i < 5; i++) { queue_unplug(); queue_edid(raw, 256, 256); tick(60000 + i * 20000); }
+    CHECK(!HP.pick_new && HP.pick.seq == 2);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -744,6 +808,8 @@ int main(int argc, char **argv)
         { "v1.18 VERDE replay (TV off/on, replug)", test_verde_replay },
         { "v1.18 VERDE modes (2560x1440, 3440, manual timing)", test_verde_modes },
         { "v1.28 program bridge for a timing (generic modes)", test_program_timing },
+        { "v1.29 echo loop: quiet replay as the firmware", test_echo_loop },
+        { "v1.29 same sink is not picked again", test_pick_not_repeated },
     };
     for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
         int before = failures;

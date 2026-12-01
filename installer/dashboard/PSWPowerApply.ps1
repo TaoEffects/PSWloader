@@ -1,4 +1,4 @@
-# PSWPowerApply.ps1 v1.3.1 (PSWloader v1.3; v1.3.1: the live GPU clock of Performance is 2350 MHz on a PS5 Pro (was 2230); v1.3: ledColor mix + ledMix [blue, white, amber] 0..100 -> Led\Mix (ps5pwr 1.24); v1.2: console LED colour + brightness (ledColor blue|white|amber, ledBrightness 0..100 -> ps5pwr Parameters\Led Color/Brightness - the fallback; the Dashboard writes that user-writable key itself); a request with ledOnly changes nothing else; v1.1: the ThermalManager restart waits until the task has stopped; v1.0 PSWloader v1.2.1): SYSTEM helper invoked by the Dashboard's "Power & Fan" tab.
+# PSWPowerApply.ps1 v1.4 (PSWloader v1.3.2; v1.4: cuUnlock true|false (+ cuOnly) -> bc250kmd\Parameters\CuMode 40|24, all 40 GPU compute units of the base PS5 from the next start (GPU driver 0.7.216.1236); v1.3.1: the live GPU clock of Performance is 2350 MHz on a PS5 Pro (was 2230); v1.3: ledColor mix + ledMix [blue, white, amber] 0..100 -> Led\Mix (ps5pwr 1.24); v1.2: console LED colour + brightness (ledColor blue|white|amber, ledBrightness 0..100 -> ps5pwr Parameters\Led Color/Brightness - the fallback; the Dashboard writes that user-writable key itself); a request with ledOnly changes nothing else; v1.1: the ThermalManager restart waits until the task has stopped; v1.0 PSWloader v1.2.1): SYSTEM helper invoked by the Dashboard's "Power & Fan" tab.
 # Reads a strictly whitelisted request JSON (powerPreset, fanPreset, customCurve) and applies it live:
 #   - powerPreset (efficiency|standard|oc): persists via ps5-thermal-manager.ps1 -SetPreset and updates GPU clock immediately
 #   - fanPreset (0=Silent, 1=Balanced, 2=Performance, 3=Custom): writes ps5pwr\Parameters\FanPreset (picked up within 1 s)
@@ -25,6 +25,14 @@ if ($null -ne $req.ledColor -and $ledColors.ContainsKey([string]$req.ledColor) -
     $st | Add-Member -NotePropertyName ledBrightness -NotePropertyValue ([Math]::Max(0, [Math]::Min(100, [int]$req.ledBrightness))) -Force
     try { Set-Content -LiteralPath $stateOut -Value ($st | ConvertTo-Json -Compress) -Encoding UTF8 } catch { }
     exit 0 }
+}
+
+# 0b. All 40 GPU compute units (v1.4): the GPU driver reads CuMode at its next start (40 = all units, 24 = as shipped)
+if ($null -ne $req.cuUnlock) {
+  $gpuKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\bc250kmd\Parameters'
+  if (-not (Test-Path $gpuKey)) { New-Item -Path $gpuKey -Force | Out-Null }
+  New-ItemProperty -Path $gpuKey -Name 'CuMode' -PropertyType DWord -Value $(if ([bool]$req.cuUnlock) { 40 } else { 24 }) -Force | Out-Null
+  if ($req.cuOnly) { exit 0 }
 }
 
 # 1. Custom fan curve (16 bytes: 8x temp_C [40..89], 8x duty_pct [10..100], last point always 100%)

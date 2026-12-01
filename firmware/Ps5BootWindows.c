@@ -677,7 +677,7 @@ STATIC VOID Ps5StartDisplay (VOID)
   Ps5NativeGpuProbe();
 #ifdef PS5_NATIVE_DP_SOURCE
   EFI_STATUS DpStatus=Ps5NativeDpSource();
-  DEBUG((DEBUG_INFO,"PS5 DP source caller: %r\n",DpStatus));
+  DEBUG((DEBUG_ERROR,"PS5 DP source caller: %r\n",DpStatus));   /* r6.2.5: in the log */
   ConsoleSnapshot();
 #endif
 }

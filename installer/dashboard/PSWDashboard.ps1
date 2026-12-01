@@ -1,4 +1,4 @@
-# PSWDashboard.ps1 v1.7 (PSWloader v1.3; v1.7: Troubleshoot finds the cause, repairs, verifies and shows a report (no longer experimental); "Support project" in the sidebar opens the Support page (Buy Me a Coffee button, QR code); the status square and the heart pulse gently; profile texts name the real CPU/GPU limits; loading screen with real progress; v1.8.7: Health shows the PS5 Pro GPU check; v1.8.6: the GPU driver switches to a display connected after the start by itself, the restart offer only when that has not happened after 60 s; v1.8.5: a display connected after the start (resolution set at boot) - the Dashboard offers a restart for its native resolution; v1.8.4: Mix is the sphere as an icon, apart from the presets; v1.8.3: preset Purple (a fixed mix), tidier two-row console light tile; v1.8.2: the sphere is a colour wheel and shows what the LED really mixes (blue + orange = purple/pink); v1.8.1: the sphere really mixes (shares were cut to 0 or 100 %); v1.8: console light "Mix" - a colour sphere mixes blue, white and amber freely (kept like the other colours, also by the firmware), default ice blue 50 %; v1.7.3: console light colour + brightness on Power & Fan; v1.7.2: Power & Fan crash fixed (dash pattern of the live crosshair: [DoubleCollection]@(...) is an invalid cast in PowerShell), errors in handlers are logged instead of ending the Dashboard, no redraw while it is dragged; data is read at once (the window hidden at sign-in stayed black and at "Reading ..."); Overview "Graphics card" with the clock and the video memory in use incl. shared; v1.6: runs on in the notification area when closed (one instance, Exit in the tray menu), live health checks every 30 s merged with the periodic check, Windows notifications for new problems/notes, tidier Health page, English number formats; v1.5: Network shows Wi-Fi/Ethernet by medium (not the localized adapter name), Storage shows the read/write speed of the last drive check; v1.4: dynamic live refresh for Display/Monitor/Resolution, Network Wi-Fi/Ethernet, Memory, Storage/USB drives and Health via DisplaySettingsChanged + NetworkChange events + 5 s background poll; v1.3: starts at every sign-in (-Autostart from PSWSetup's Run entry; switch "Start with Windows" under Tools, per user); software rendering (psw-ui v1.1); v1.2: the window appears first, the data is read in the background) - PSWloader Dashboard: one window for everything PSWloader puts on a PC.
+# PSWDashboard.ps1 v1.7 (PSWloader v1.3; v1.8.8: Power & Fan - compact switch "All 40 GPU units" (experimental) in the Performance preset, off by default, base PS5 only; it opens a confirmation page in the window (risks, restart needed: Restart now or Close) (GPU driver 0.7.216.1236 CuMode 40, applied at the next start, the driver turns it off by itself after a start that did not finish); v1.7: Troubleshoot finds the cause, repairs, verifies and shows a report (no longer experimental); "Support project" in the sidebar opens the Support page (Buy Me a Coffee button, QR code); the status square and the heart pulse gently; profile texts name the real CPU/GPU limits; loading screen with real progress; v1.8.7: Health shows the PS5 Pro GPU check; v1.8.6: the GPU driver switches to a display connected after the start by itself, the restart offer only when that has not happened after 60 s; v1.8.5: a display connected after the start (resolution set at boot) - the Dashboard offers a restart for its native resolution; v1.8.4: Mix is the sphere as an icon, apart from the presets; v1.8.3: preset Purple (a fixed mix), tidier two-row console light tile; v1.8.2: the sphere is a colour wheel and shows what the LED really mixes (blue + orange = purple/pink); v1.8.1: the sphere really mixes (shares were cut to 0 or 100 %); v1.8: console light "Mix" - a colour sphere mixes blue, white and amber freely (kept like the other colours, also by the firmware), default ice blue 50 %; v1.7.3: console light colour + brightness on Power & Fan; v1.7.2: Power & Fan crash fixed (dash pattern of the live crosshair: [DoubleCollection]@(...) is an invalid cast in PowerShell), errors in handlers are logged instead of ending the Dashboard, no redraw while it is dragged; data is read at once (the window hidden at sign-in stayed black and at "Reading ..."); Overview "Graphics card" with the clock and the video memory in use incl. shared; v1.6: runs on in the notification area when closed (one instance, Exit in the tray menu), live health checks every 30 s merged with the periodic check, Windows notifications for new problems/notes, tidier Health page, English number formats; v1.5: Network shows Wi-Fi/Ethernet by medium (not the localized adapter name), Storage shows the read/write speed of the last drive check; v1.4: dynamic live refresh for Display/Monitor/Resolution, Network Wi-Fi/Ethernet, Memory, Storage/USB drives and Health via DisplaySettingsChanged + NetworkChange events + 5 s background poll; v1.3: starts at every sign-in (-Autostart from PSWSetup's Run entry; switch "Start with Windows" under Tools, per user); software rendering (psw-ui v1.1); v1.2: the window appears first, the data is read in the background) - PSWloader Dashboard: one window for everything PSWloader puts on a PC.
 #   Overview  console, PSWloader/firmware/Windows, live graphs (processor, graphics, memory, temperature + fan), hardware,
 #             storage - everything read on the PC (performance counters, CIM, PS5 thermal log, the last check)
 #   Health    the PSWloader check (PSWSelfCheck -ChecksOnly): problems and notes; checked at every start and every 6 hours,
@@ -311,6 +311,16 @@ $xaml = @"
               <StackPanel>
                 <TextBlock Text="Performance" FontFamily="Segoe UI Semibold" FontSize="14" Foreground="#FFFFFF"/>
                 <TextBlock Text="Maximum CPU and GPU clocks under load, clocks down when idle, quiet fan &#x00B7; Default" FontSize="11.5" Foreground="#C8DCF5" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                <!-- v1.8.8: all 40 compute units of the base PS5 (GPU driver CuMode 40), off by default -->
+                <Border x:Name="CuLine" Height="1" Background="#26FFFFFF" Margin="0,9,0,7"/>
+                <DockPanel x:Name="CuRow">
+                  <CheckBox x:Name="CuUnlock" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  <TextBlock x:Name="CuNote" DockPanel.Dock="Right" FontSize="11" Foreground="#8FB8EA" VerticalAlignment="Center"/>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="All 40 GPU units" FontFamily="Segoe UI Semibold" FontSize="12.5" Foreground="#F2F2F0" VerticalAlignment="Center"/>
+                    <Border Background="#333A86E0" CornerRadius="3" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center"><TextBlock Text="EXPERIMENTAL" FontFamily="Segoe UI Semibold" FontSize="9.5" Foreground="#8FB8EA"/></Border>
+                  </StackPanel>
+                </DockPanel>
               </StackPanel>
             </Border>
           </UniformGrid>
@@ -488,6 +498,26 @@ $xaml = @"
         </Grid>
       </Border>
     </StackPanel>
+    <!-- v1.8.8: confirmation for the "All 40 GPU units" switch - a page in the window like Support, not a popup -->
+    <StackPanel x:Name="PageCu" Visibility="Collapsed">
+      <TextBlock x:Name="CuHead" Style="{StaticResource Head}" Margin="0,0,0,14"/>
+      <Border Style="{StaticResource Card}" Padding="26,24">
+        <StackPanel>
+          <TextBlock x:Name="CuIntro" FontSize="13.5" LineHeight="21" Foreground="#DADAD5" TextWrapping="Wrap"/>
+          <Border x:Name="CuRisk" Background="#2A2418" BorderBrush="#5C4A22" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,18,0,0">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <TextBlock Text="&#x26A0;" Foreground="#E8A33D" FontSize="16" Margin="0,0,12,0" VerticalAlignment="Top"/>
+              <TextBlock Grid.Column="1" FontSize="13.5" LineHeight="21" Foreground="#DADAD5" TextWrapping="Wrap"
+                         Text="The extra units were switched off for a reason and may be faulty on your console. Games can then show picture errors, crash or freeze. If a start with all units does not finish, PSWloader turns the setting off again by itself."/></Grid>
+          </Border>
+          <TextBlock x:Name="CuFoot" FontSize="13.5" LineHeight="21" Foreground="#9A9A95" TextWrapping="Wrap" Margin="0,18,0,18"/>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="CuRestart" Style="{StaticResource Btn}" Background="$Blue" BorderBrush="$Blue" Foreground="#FFFFFF" Content="Restart now"/>
+            <Button x:Name="CuCancel" Style="{StaticResource Btn}" Margin="12,0,0,0" Content="Close"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
   </Grid>
   <!-- loading screen (v1.7): over the whole window until the data is there; the bar follows the real steps -->
   <Grid x:Name="LoadOverlay" Grid.ColumnSpan="2" Background="#1B1B1B">
@@ -511,7 +541,7 @@ $xaml = @"
 $root = [Windows.Markup.XamlReader]::Parse($xaml)
 $u = @{}; foreach ($n in 'LedMixIcon','LedMixRing','LedPurple','LedName','LedMix','LedMixPop','LedSphere','LedKnob','LedMixB','LedMixW','LedMixA','LedIce','LedPct','LedSlider','LedBlue','LedWhite','LedAmber','LoadOverlay','LoadBar','LoadPct','LoadStep','SideSupport','PageSupport','SupportQr','SupportOpen','SideDot','SideState','SideVersion','NavOverview','NavPower','NavHealth','NavTools','NavUpdates','PageOverview','PagePower','PageHealth','PageTools','PageUpdates',
                       'Facts','StatusBanner','StatusDot','StatusHead','StatusText','Tiles','Specs','Disks','DiskScroll','DiskLive',
-                      'FanLiveReadout','FanHint','PwrEff','PwrOc','FanSilent','FanBalanced','FanPerf','FanCustom','FanCanvas','FanReset','FanApply','PwrStatus',
+                      'FanLiveReadout','FanHint','PwrEff','PwrOc','CuLine','CuRow','CuUnlock','CuNote','PageCu','CuHead','CuIntro','CuRisk','CuFoot','CuRestart','CuCancel','FanSilent','FanBalanced','FanPerf','FanCustom','FanCanvas','FanReset','FanApply','PwrStatus',
                       'FixNow','CheckNow','HealthSub','HealthList','ToolsHelp',
                       'UpdInstalled','UpdFirmware','UpdLatest','UpdLatestDate','UpdLatestCap','UpdState','UpdCheck','UpdInstall','UpdNotes','UpdBeta','UpdAuto','ToolAutostart') { $u[$n] = $root.FindName($n) }
 $bc = New-Object System.Windows.Media.BrushConverter
@@ -722,6 +752,7 @@ foreach ($k in 'cpu', 'gpu', 'ram', 'temp') { [void]$u.Tiles.Children.Add($scrip
 
 function Show-Page([string]$Name) {
   foreach ($p in 'Overview', 'Power', 'Health', 'Tools', 'Updates', 'Support') { $u["Page$p"].Visibility = if ($p -eq $Name) { 'Visible' } else { 'Collapsed' } }
+  if ($u.PageCu -and $u.PageCu.Visibility -eq 'Visible') { $u.PageCu.Visibility = 'Collapsed'; Update-CuUi }   # v1.8.8: leaving the confirmation = Cancel
   if ($u["Nav$Name"]) { $u["Nav$Name"].IsChecked = $true }
   else { foreach ($p in 'Overview', 'Power', 'Health', 'Tools', 'Updates') { $u["Nav$p"].IsChecked = $false } }   # Support has no nav entry
   if ($Name -eq 'Power') { Draw-FanCurve }
@@ -1219,6 +1250,57 @@ $u.ToolAutostart.IsChecked = ((Get-ItemProperty -Path $BetaKey -Name DashboardAu
 $u.ToolAutostart.Add_Click({
   try { if (-not (Test-Path $BetaKey)) { New-Item -Path $BetaKey -Force | Out-Null }
         Set-ItemProperty -Path $BetaKey -Name DashboardAutostart -Value ([int][bool]$this.IsChecked) -Type DWord } catch { } })
+# v1.8.8: all 40 GPU compute units (base PS5). The GPU driver reads CuMode (40 = all, 24 = as shipped) at its start, keeps
+# what it applied in CuModeLastApplied and turns the setting off by itself (CuMode 24 + CuModeClosedReason) after a start
+# with all units that did not run 3 minutes without a GPU reset. Written by the PSWloader Power task (SYSTEM).
+# The switch opens a confirmation page in the window (risks, restart needed): Restart now saves and restarts, Close cancels.
+$CuKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\bc250kmd\Parameters'
+function Update-CuUi {
+  $p = Get-ItemProperty -Path $CuKey -ErrorAction SilentlyContinue
+  $want = ($p -and $p.CuMode -eq 40); $last = $(if ($p) { $p.CuModeLastApplied } else { $null })
+  $u.CuUnlock.IsChecked = $want
+  $u.CuNote.Text = $(if ($want -and $last -ne 40) { 'after restart' } elseif (-not $want -and $last -eq 40) { 'off after restart' }
+    elseif (-not $want -and $p -and $null -ne $p.CuModeClosedReason) { 'turned off automatically' } else { '' })
+}
+function Set-CuMode([bool]$On) {   # $true when the PSWloader Power task wrote it
+  $reqDir = "$Data\power-req"; $reqFile = "$reqDir\request.json"
+  try { if (-not (Test-Path -LiteralPath $reqDir)) { New-Item -ItemType Directory -Force $reqDir | Out-Null }
+        Set-Content -LiteralPath $reqFile -Value (([ordered]@{ cuUnlock = $On; cuOnly = $true }) | ConvertTo-Json -Compress) -Encoding UTF8 } catch { return $false }
+  if (-not (Start-UserTask 'PSWloader Power')) { return $false }
+  $deadline = (Get-Date).AddSeconds(8)   # the task writes CuMode within a second
+  do { Start-Sleep -Milliseconds 250; $cm = (Get-ItemProperty -Path $CuKey -Name CuMode -ErrorAction SilentlyContinue).CuMode } while (($cm -eq 40) -ne $On -and (Get-Date) -lt $deadline)
+  ($cm -eq 40) -eq $On
+}
+try {   # the PS5 Pro (Viola) has another layout: no switch
+  $gpuPnp = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | ForEach-Object { [string]$_.PNPDeviceID }) -join ' '
+  if ($gpuPnp -match 'VEN_1002&DEV_13D[AC]') { $u.CuRow.Visibility = 'Collapsed'; $u.CuLine.Visibility = 'Collapsed' }
+} catch { }
+Update-CuUi
+$u.CuUnlock.Add_Click({   # the switch only asks; the confirmation page decides
+  $script:CuWant = [bool]$this.IsChecked
+  if ($script:CuWant) {
+    $u.CuHead.Text = 'Unlock all 40 GPU units?'
+    $u.CuIntro.Text = 'The PS5 GPU has 40 compute units; 4 of them are switched off at the factory. Turning them on gives up to about 10 % more GPU power in demanding games.'
+    $u.CuRisk.Visibility = 'Visible'
+    $u.CuFoot.Text = 'Windows has to restart to turn them on.'
+  } else {
+    $u.CuHead.Text = 'Turn the extra GPU units off?'
+    $u.CuIntro.Text = 'Are you sure you want to go back to the 36 GPU units the PS5 ships with?'
+    $u.CuRisk.Visibility = 'Collapsed'
+    $u.CuFoot.Text = 'Windows has to restart to turn them off. If you had picture errors or crashes, switch the console off completely once after that.'
+  }
+  $u.PagePower.Visibility = 'Collapsed'; $u.PageCu.Visibility = 'Visible'
+})
+function Close-CuPage { $u.PageCu.Visibility = 'Collapsed'; Show-Page 'Power' }
+function Confirm-Cu {   # only together with the restart; Close leaves everything as it was
+  $on = [bool]$script:CuWant
+  if (-not (Set-CuMode $on)) { Close-CuPage; $u.PwrStatus.Text = 'The setting could not be saved - run the PSWloader updater once.'; return }
+  Close-CuPage; Update-CuUi
+  $u.PwrStatus.Text = "Restarting - all 40 GPU units $(if ($on) { 'on' } else { 'off' }) ..."
+  Start-Process shutdown.exe -ArgumentList '/r /t 0' -WindowStyle Hidden
+}
+$u.CuRestart.Add_Click({ Confirm-Cu })
+$u.CuCancel.Add_Click({ Close-CuPage; Update-CuUi })
 $u.UpdBeta.Add_Click({
   try { if (-not (Test-Path $BetaKey)) { New-Item -Path $BetaKey -Force | Out-Null }
         Set-ItemProperty -Path $BetaKey -Name BetaUpdates -Value ([int][bool]$this.IsChecked) -Type DWord } catch { }
