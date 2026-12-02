@@ -38,8 +38,13 @@ const struct ps5_mode_entry ps5_display_modes[PS5_MODE_COUNT] = {
 /* ---- EDID ---------------------------------------------------------------------------- */
 /* The sink's sync polarity is not compared: the firmware drives the entry's own, PS5-Linux-proven timing and polarity,
  * and HDMI sinks lock to either polarity (e.g. a 2560x1440 monitor that lists the CVT-RB timings as -H/+V). */
+/* The pixel clock may differ by one EDID step: a DTD stores it in 10 kHz units, so a sink that lists the same
+ * geometry as an entry measured at 1 kHz resolution (e.g. 2560x1440@120: table 497.75 MHz, AOC CQ27G4Z2 DTD
+ * 497.76 MHz) is the same mode. 10 kHz is 0.002 % at that clock, far inside any HDMI receiver's lock range. */
+#define PS5_EDID_CLOCK_STEP_KHZ 10u
 static int same_timing(const struct ps5_timing *a, const struct ps5_timing *b) {
-    return a->clock_khz == b->clock_khz && a->h == b->h && a->hs == b->hs && a->he == b->he &&
+    uint32_t dclk = a->clock_khz > b->clock_khz ? a->clock_khz - b->clock_khz : b->clock_khz - a->clock_khz;
+    return dclk <= PS5_EDID_CLOCK_STEP_KHZ && a->h == b->h && a->hs == b->hs && a->he == b->he &&
            a->ht == b->ht && a->v == b->v && a->vs == b->vs && a->ve == b->ve && a->vt == b->vt;
 }
 
